@@ -1166,13 +1166,13 @@ pub fn Quiver::import_base64_v0_selection_result(
   let occupied : Set[(Int32, Int32)] = Set([])
   self.cells.each((id, cell) => {
     if cell is Vertex(vertex) && !self.deleted.contains(id) {
-      occupied.add((vertex.x, vertex.y))
+      occupied.insert((vertex.x, vertex.y))
     }
   })
   let placements = vertices.map(vertex => {
     let x = vertex.x - min_x + origin_x
     let y = vertex.y - min_y + origin_y
-    guard occupied.add_and_check((x, y)) else {
+    guard occupied.insert_and_check((x, y)) else {
       fail("position already occupied: (\{x}, \{y})")
     }
     (vertex, x, y)
