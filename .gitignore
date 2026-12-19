@@ -4,5 +4,6 @@ target/
 .mooncakes/
 .moonagent/
 .local/
+*.mbti
 
 !webui/_build/js/release/build/runtime/runtime.js
