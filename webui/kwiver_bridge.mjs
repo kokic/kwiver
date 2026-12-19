@@ -1121,24 +1121,16 @@ function base64UrlPrefix() {
   return window.location.href.replace(/\?.*$/, "").replace(/#.*$/, "");
 }
 
-function base64ShareUrl(payload, settings, options) {
-  const prefix = base64UrlPrefix();
-  if (typeof payload !== "string" || payload === "") {
-    return prefix;
-  }
-
-  const renderer = rendererFromSettings(settings, options);
-  const defaultRenderer = "katex";
-  const rendererPrefix = renderer === defaultRenderer ? "" : `r=${renderer}&`;
-  const macroData = options && typeof options.macro_url === "string" && options.macro_url !== ""
-    ? `&macro_url=${encodeURIComponent(options.macro_url)}`
-    : "";
-  return `${prefix}#${rendererPrefix}q=${payload}${macroData}`;
+function shareOptions(settings, options) {
+  return {
+    renderer: rendererFromSettings(settings, options),
+    macro_text: options?.macro_text || undefined,
+    macro_url: options?.macro_text == null ? options?.macro_url || undefined : undefined,
+  };
 }
 
 function tikzInput(settings, options, definitions) {
   const sep = options && options.sep ? options.sep : {};
-  const shareBaseUrl = base64UrlPrefix();
   const colours = {};
   const definitionColours = definitions && definitions.colours ? definitions.colours : {};
   for (const [name, colour] of iterableEntries(definitionColours)) {
@@ -1159,7 +1151,8 @@ function tikzInput(settings, options, definitions) {
       package_version: settingValue(settings, "quiver.package_version", undefined),
     },
     options: {
-      renderer: rendererFromSettings(settings, options),
+      ...shareOptions(settings, options),
+      share_base_url: base64UrlPrefix() || undefined,
       sep: {
         column_em: asNumber(sep.column, 1.8),
         row_em: asNumber(sep.row, 1.8),
@@ -1170,38 +1163,25 @@ function tikzInput(settings, options, definitions) {
     },
   };
 
-  if (shareBaseUrl !== "") {
-    input.options.share_base_url = shareBaseUrl;
-  }
-  if (options && typeof options.macro_url === "string" && options.macro_url !== "") {
-    input.options.macro_url = options.macro_url;
-  }
-
   return input;
 }
 
 function fletcherInput(settings, options) {
-  const shareBaseUrl = base64UrlPrefix();
-  const input = {
+  return {
+    include_metadata: true,
     settings: {
       centre_diagram: Boolean(settingValue(settings, "export.centre_diagram", true)),
     },
     options: {
-      renderer: rendererFromSettings(settings, options),
+      ...shareOptions(settings, options),
+      share_base_url: base64UrlPrefix() || undefined,
     },
   };
-  if (shareBaseUrl !== "") {
-    input.options.share_base_url = shareBaseUrl;
-  }
-  if (options && typeof options.macro_url === "string" && options.macro_url !== "") {
-    input.options.macro_url = options.macro_url;
-  }
-  return input;
 }
 
 function htmlInput(settings, options) {
   const dimensions = options && options.dimensions ? options.dimensions : {};
-  const input = {
+  return {
     settings: {
       base_url: "https://q.uiver.app",
       fixed_size: Boolean(settingValue(settings, "export.embed.fixed_size", false)),
@@ -1212,14 +1192,11 @@ function htmlInput(settings, options) {
       embed_padding: 24,
     },
     options: {
-      renderer: rendererFromSettings(settings, options),
+      ...shareOptions(settings, options),
+      theme: settingValue(settings, "export.embed.theme", "light"),
       scale: asNumber(options?.scale, 0),
     },
   };
-  if (options && typeof options.macro_url === "string" && options.macro_url !== "") {
-    input.options.macro_url = options.macro_url;
-  }
-  return input;
 }
 
 function commandResultPayload(result, after) {
@@ -1410,8 +1387,8 @@ export function kwiver_bridge_export(format, settings, options, definitions) {
         "ui.bridge.export.fletcher",
       );
       return {
-        data: typeof envelope?.result === "string" ? envelope.result : "",
-        metadata: { fletcher_incompatibilities: new Set() },
+        data: typeof envelope?.result === "string" ? envelope.result : envelope?.result?.data ?? "",
+        metadata: { fletcher_incompatibilities: new Set(envelope?.result?.incompatibilities) },
       };
     }
     case "html": {
@@ -1426,14 +1403,19 @@ export function kwiver_bridge_export(format, settings, options, definitions) {
       };
     }
     case "base64": {
-      const payload = kwiver_bridge_export_payload("ui.bridge.export.base64");
-      if (typeof payload !== "string") {
-        return null;
+      const envelope = dispatchCommandResult("export_payload", undefined, "ui.bridge.export.base64");
+      if (!envelope) return null;
+      const prefix = base64UrlPrefix();
+      const { renderer, macro_text, macro_url } = shareOptions(settings, options);
+      if (envelope.after?.cell_ids?.length === 0 && !macro_text && !macro_url) {
+        return { data: prefix, metadata: {} };
       }
-      return {
-        data: base64ShareUrl(payload, settings, options),
-        metadata: {},
-      };
+      const payload = commandResultPayload(envelope.result, envelope.after);
+      if (!payload) return null;
+      const render = renderer === "katex" ? "" : `r=${renderer}&`;
+      const macros = macro_text ? `&macros=${encodeURIComponent(macro_text)}`
+        : macro_url ? `&macro_url=${encodeURIComponent(macro_url)}` : "";
+      return { data: `${prefix}#${render}q=${payload}${macros}`, metadata: {} };
     }
     default:
       return null;
@@ -2013,6 +1995,8 @@ export function kwiver_bridge_import_tikz_result(input, settings) {
   return {
     ok,
     payload: typeof payload === "string" && payload !== "" ? payload : null,
+    macro_text: result?.macro_text,
+    macro_url: result?.macro_url,
     error,
   };
 }

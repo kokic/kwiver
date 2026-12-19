@@ -149,8 +149,7 @@ fn quiver_ui_unanimous_edge_shorten(
 fn quiver_ui_panel_edge_component_type(component : EdgeEndpointStyle) -> String {
   match component.name {
     "cell" => "solid"
-    "hook" => [component.side, "-hook"].join("")
-    "harpoon" => [component.side, "-harpoon"].join("")
+    "hook" | "coil" | "harpoon" => "\{component.side}-\{component.name}"
     _ => component.name
   }
 }

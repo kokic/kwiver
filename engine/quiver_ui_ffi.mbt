@@ -8,6 +8,7 @@ pub struct QuiverUiImportResult {
   ok : Bool
   payload : String
   macro_url : String?
+  macro_text : String?
   renderer : String?
   embed : Bool
   error : QuiverUiImportError?
@@ -258,18 +259,18 @@ pub fn QuiverUiMutationBatch::new(
 }
 
 ///|
-fn quiver_ui_import_result(
-  quiver : Quiver,
-  macro_url : String?,
-  renderer : String?,
-  embed : Bool,
+fn QuiverUiAdapter::apply_share_import(
+  self : QuiverUiAdapter,
+  imported : Base64ShareImportResult,
 ) -> QuiverUiImportResult {
+  self.quiver = imported.quiver
   {
     ok: true,
-    payload: quiver.export_base64_v0(),
-    macro_url,
-    renderer,
-    embed,
+    payload: imported.quiver.export_base64_v0(),
+    macro_url: imported.macro_url,
+    macro_text: imported.macro_text,
+    renderer: imported.renderer,
+    embed: imported.embed,
     error: None,
   }
 }
@@ -295,6 +296,7 @@ fn quiver_ui_import_result_with_error(
     ok: false,
     payload: quiver.export_base64_v0(),
     macro_url: None,
+    macro_text: None,
     renderer: None,
     embed: false,
     error: Some(error),
@@ -718,6 +720,7 @@ fn quiver_ui_import_result_json(result : QuiverUiImportResult) -> Json {
   out.set("ok", Json::boolean(result.ok))
   out.set("payload", Json::string(result.payload))
   out.set("macro_url", quiver_ui_option_string_json(result.macro_url))
+  out.set("macro_text", quiver_ui_option_string_json(result.macro_text))
   out.set("renderer", quiver_ui_option_string_json(result.renderer))
   out.set("embed", Json::boolean(result.embed))
   out.set("error", quiver_ui_option_import_error_json(result.error))
@@ -1343,6 +1346,7 @@ fn quiver_ui_flush_from_json(input : String) -> Int32 raise {
 
 ///|
 fn quiver_ui_looks_like_share_reference(input : String) -> Bool {
+  input.has_prefix("q=") ||
   input.contains("#q=") ||
   input.contains("?q=") ||
   input.contains("&q=") ||
@@ -1388,16 +1392,8 @@ pub fn QuiverUiAdapter::import_share_url(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> QuiverUiImportResult raise {
-  let imported = Quiver::import_base64_share_url_result(
-    input,
-    default_renderer~,
-  )
-  self.quiver = imported.quiver
-  quiver_ui_import_result(
-    self.quiver,
-    imported.macro_url,
-    imported.renderer,
-    imported.embed,
+  self.apply_share_import(
+    Quiver::import_base64_share_url_result(input, default_renderer~),
   )
 }
 
@@ -1407,13 +1403,8 @@ pub fn QuiverUiAdapter::import_share_text(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> QuiverUiImportResult raise {
-  let imported = Quiver::import_base64_share_text(input, default_renderer~)
-  self.quiver = imported.quiver
-  quiver_ui_import_result(
-    self.quiver,
-    imported.macro_url,
-    imported.renderer,
-    imported.embed,
+  self.apply_share_import(
+    Quiver::import_base64_share_text(input, default_renderer~),
   )
 }
 
@@ -1441,6 +1432,7 @@ pub fn QuiverUiAdapter::import_text_auto(
     ok: true,
     payload,
     macro_url: None,
+    macro_text: None,
     renderer: None,
     embed: false,
     error: None,
@@ -1474,13 +1466,13 @@ pub fn QuiverUiAdapter::import_tikz_cd(
       })
   }
 
-  self.quiver = quiver
-  quiver_ui_import_result(
-    self.quiver,
-    imported.macro_url,
-    imported.renderer,
-    imported.embed,
-  )
+  self.apply_share_import({
+    quiver,
+    macro_url: imported.macro_url,
+    macro_text: imported.macro_text,
+    renderer: imported.renderer,
+    embed: imported.embed,
+  })
 }
 
 ///|
@@ -1489,13 +1481,8 @@ pub fn QuiverUiAdapter::import_fletcher(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> QuiverUiImportResult raise {
-  let imported = Quiver::import_fletcher_result(input, default_renderer~)
-  self.quiver = imported.quiver
-  quiver_ui_import_result(
-    self.quiver,
-    imported.macro_url,
-    imported.renderer,
-    imported.embed,
+  self.apply_share_import(
+    Quiver::import_fletcher_result(input, default_renderer~),
   )
 }
 
@@ -1505,13 +1492,8 @@ pub fn QuiverUiAdapter::import_html_embed(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> QuiverUiImportResult raise {
-  let imported = Quiver::import_html_embed_result(input, default_renderer~)
-  self.quiver = imported.quiver
-  quiver_ui_import_result(
-    self.quiver,
-    imported.macro_url,
-    imported.renderer,
-    imported.embed,
+  self.apply_share_import(
+    Quiver::import_html_embed_result(input, default_renderer~),
   )
 }
 

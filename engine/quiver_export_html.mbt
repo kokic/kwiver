@@ -13,7 +13,9 @@ pub struct HtmlEmbedExportSettings {
 pub struct HtmlEmbedExportOptions {
   share_base_url : String?
   macro_url : String?
+  macro_text : String?
   renderer : String?
+  dark_theme : Bool
   scale : Double
 }
 
@@ -34,7 +36,14 @@ pub fn HtmlEmbedExportSettings::default(
 
 ///|
 pub fn HtmlEmbedExportOptions::default() -> HtmlEmbedExportOptions {
-  { share_base_url: None, macro_url: None, renderer: None, scale: 0.0 }
+  {
+    share_base_url: None,
+    macro_url: None,
+    macro_text: None,
+    renderer: None,
+    dark_theme: false,
+    scale: 0.0,
+  }
 }
 
 ///|
@@ -68,6 +77,14 @@ pub fn HtmlEmbedExportOptions::without_macro_url(
 }
 
 ///|
+pub fn HtmlEmbedExportOptions::with_macro_text(
+  self : HtmlEmbedExportOptions,
+  macro_text : String,
+) -> HtmlEmbedExportOptions {
+  { ..self, macro_text: Some(macro_text) }
+}
+
+///|
 pub fn HtmlEmbedExportOptions::with_renderer(
   self : HtmlEmbedExportOptions,
   renderer : String,
@@ -80,6 +97,13 @@ pub fn HtmlEmbedExportOptions::without_renderer(
   self : HtmlEmbedExportOptions,
 ) -> HtmlEmbedExportOptions {
   { ..self, renderer: None }
+}
+
+///|
+pub fn HtmlEmbedExportOptions::with_dark_theme(
+  self : HtmlEmbedExportOptions,
+) -> HtmlEmbedExportOptions {
+  { ..self, dark_theme: true }
 }
 
 ///|
@@ -159,6 +183,7 @@ fn html_embed_url(
   quiver.export_base64_share_url(
     share_base_url,
     options.macro_url,
+    macro_text?=options.macro_text,
     renderer?=options.renderer,
   )
 }
@@ -220,6 +245,7 @@ pub fn Quiver::export_html_embed(
 ) -> String {
   let url = html_embed_url(self, settings, options)
   let embed = if self.is_empty() { "#embed" } else { "&embed" }
+  let theme = if options.dark_theme { "&theme=dark" } else { "" }
   let scale = if options.scale == 0.0 { "" } else { "&scale=\{options.scale}" }
   let (width, height) = if settings.fixed_size {
     (settings.width, settings.height)
@@ -235,6 +261,7 @@ pub fn Quiver::export_html_embed(
     " -->\n<iframe class=\"quiver-embed\" src=\"",
     url,
     embed,
+    theme,
     scale,
     "\" width=\"",
     width.to_string(),

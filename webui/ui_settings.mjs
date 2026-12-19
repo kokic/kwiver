@@ -22,6 +22,7 @@ class Settings {
             // Whether to use a fixed size for the embedded `<iframe>`, or compute the size based on
             // the diagram.
             "export.embed.fixed_size": false,
+            "export.embed.theme": "light",
             // The width of an HTML embedded diagram in pixels.
             "export.embed.width": CONSTANTS.DEFAULT_EMBED_SIZE.WIDTH,
             // The height of an HTML embedded diagram in pixels.
@@ -30,6 +31,8 @@ class Settings {
             "diagram.var_corner": false,
             // Whether to use KaTeX or Typst rendering.
             "quiver.renderer": CONSTANTS.DEFAULT_RENDERER,
+            "quiver.theme": "light",
+            "quiver.autosave": false,
         };
         try {
             // Try to update the default values with the saved settings.

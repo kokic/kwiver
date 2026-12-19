@@ -25,6 +25,7 @@ pub struct TikzCdExportOptions {
   sep : TikzCdSepOptions
   share_base_url : String?
   macro_url : String?
+  macro_text : String?
   renderer : String?
 }
 
@@ -58,6 +59,7 @@ pub struct TikzCdTryImportResult {
   ok : Bool
   quiver : Quiver?
   macro_url : String?
+  macro_text : String?
   renderer : String?
   embed : Bool
   error : TikzCdImportError?
@@ -157,6 +159,7 @@ pub fn TikzCdExportOptions::default() -> TikzCdExportOptions {
     sep: TikzCdSepOptions::default(),
     share_base_url: None,
     macro_url: None,
+    macro_text: None,
     renderer: None,
   }
 }
@@ -166,12 +169,7 @@ pub fn TikzCdExportOptions::with_sep(
   self : TikzCdExportOptions,
   sep : TikzCdSepOptions,
 ) -> TikzCdExportOptions {
-  {
-    sep,
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, sep, }
 }
 
 ///|
@@ -179,12 +177,7 @@ pub fn TikzCdExportOptions::with_column_sep_em(
   self : TikzCdExportOptions,
   value : Double,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep.with_column_em(value),
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, sep: self.sep.with_column_em(value) }
 }
 
 ///|
@@ -192,12 +185,7 @@ pub fn TikzCdExportOptions::with_row_sep_em(
   self : TikzCdExportOptions,
   value : Double,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep.with_row_em(value),
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, sep: self.sep.with_row_em(value) }
 }
 
 ///|
@@ -205,12 +193,7 @@ pub fn TikzCdExportOptions::with_sep_em(
   self : TikzCdExportOptions,
   value : Double,
 ) -> TikzCdExportOptions {
-  {
-    sep: TikzCdSepOptions::default().with_em(value),
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, sep: TikzCdSepOptions::default().with_em(value) }
 }
 
 ///|
@@ -218,24 +201,14 @@ pub fn TikzCdExportOptions::with_share_base_url(
   self : TikzCdExportOptions,
   base_url : String,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep,
-    share_base_url: Some(base_url),
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, share_base_url: Some(base_url) }
 }
 
 ///|
 pub fn TikzCdExportOptions::without_share_base_url(
   self : TikzCdExportOptions,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep,
-    share_base_url: None,
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, share_base_url: None }
 }
 
 ///|
@@ -243,24 +216,22 @@ pub fn TikzCdExportOptions::with_macro_url(
   self : TikzCdExportOptions,
   macro_url : String,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep,
-    share_base_url: self.share_base_url,
-    macro_url: Some(macro_url),
-    renderer: self.renderer,
-  }
+  { ..self, macro_url: Some(macro_url) }
 }
 
 ///|
 pub fn TikzCdExportOptions::without_macro_url(
   self : TikzCdExportOptions,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep,
-    share_base_url: self.share_base_url,
-    macro_url: None,
-    renderer: self.renderer,
-  }
+  { ..self, macro_url: None }
+}
+
+///|
+pub fn TikzCdExportOptions::with_macro_text(
+  self : TikzCdExportOptions,
+  macro_text : String,
+) -> TikzCdExportOptions {
+  { ..self, macro_text: Some(macro_text) }
 }
 
 ///|
@@ -268,24 +239,14 @@ pub fn TikzCdExportOptions::with_renderer(
   self : TikzCdExportOptions,
   renderer : String,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep,
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: Some(renderer),
-  }
+  { ..self, renderer: Some(renderer) }
 }
 
 ///|
 pub fn TikzCdExportOptions::without_renderer(
   self : TikzCdExportOptions,
 ) -> TikzCdExportOptions {
-  {
-    sep: self.sep,
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: None,
-  }
+  { ..self, renderer: None }
 }
 
 ///|
@@ -432,6 +393,7 @@ fn tikz_wrap_output(
     quiver.export_base64_share_url(
       options_config.share_base_url,
       options_config.macro_url,
+      macro_text?=options_config.macro_text,
       renderer?=options_config.renderer,
     ),
     "\n",
@@ -991,9 +953,9 @@ fn tikz_append_style_options(
       } else {
         options.push("tail")
       }
-    "hook" => {
-      let suffix = if edge.options.style.tail.side == "top" { "" } else { "'" }
-      options.push(["hook", suffix].join(""))
+    "hook" | "coil" => {
+      let tail = edge.options.style.tail
+      options.push(if tail.side == "top" { tail.name } else { tail.name + "'" })
     }
     "arrowhead" =>
       if edge.options.level == 2 {
@@ -1007,6 +969,7 @@ fn tikz_append_style_options(
   match edge.options.style.head.name {
     "none" => if edge.options.level != 2 { options.push("no head") }
     "epi" => options.push("two heads")
+    "multimap" => options.push("multimap")
     "harpoon" => {
       let suffix = if edge.options.style.head.side == "top" { "" } else { "'" }
       options.push(["harpoon", suffix].join(""))
@@ -1332,7 +1295,7 @@ pub fn Quiver::export_tikz_cd_result(
   }
 
   let begin_line = tikz_begin_line(settings, options)
-  let package_provides_nfold = settings.package_version is Some(V1_7_0)
+  let has_quiver_1_7 = settings.package_version is Some(V1_7_0)
   let tikz_incompatibilities : @hashmap.HashMap[String, Bool] = @hashmap.HashMap(
     [],
   )
@@ -1470,46 +1433,44 @@ pub fn Quiver::export_tikz_cd_result(
           arrow_options, edge, shared_colour, source_origin, target_origin, definitions,
         )
         tikz_append_style_options(
-          arrow_options, edge, edge_is_empty, package_provides_nfold,
+          arrow_options, edge, edge_is_empty, has_quiver_1_7,
         )
 
-        if !package_provides_nfold &&
-          !edge_is_empty &&
-          edge.options.style.name == "arrow" &&
-          edge.options.level > 2 {
-          tikz_add_dependency(
-            dependencies, "tikz-nfold", "triple arrows or higher",
-          )
+        let style = edge.options.style
+        if !has_quiver_1_7 && !edge_is_empty && style.name == "arrow" {
+          if edge.options.level > 2 {
+            tikz_add_dependency(
+              dependencies, "tikz-nfold", "triple arrows or higher",
+            )
+          }
+          if style.tail.name == "coil" {
+            tikz_add_dependency(dependencies, "quiver 1.7.0", "coil tails")
+          }
+          if style.head.name == "multimap" {
+            tikz_add_dependency(dependencies, "quiver 1.7.0", "multimap heads")
+          }
         }
 
-        if edge.options.level > 1 {
-          match edge.options.style.body.name {
-            "bullet hollow" =>
+        if edge.options.level > 1 && style.name == "arrow" {
+          let prefix = "double arrows or higher with "
+          if style.body.name is ("bullet hollow" | "bullet solid") {
+            tikz_add_incompatibility(tikz_incompatibilities, prefix + "decorations")
+          }
+          if style.tail.name is ("hook" | "coil") {
+            tikz_add_incompatibility(
+              tikz_incompatibilities, prefix + style.tail.name + " tails",
+            )
+          }
+          match style.head.name {
+            "epi" =>
               tikz_add_incompatibility(
-                tikz_incompatibilities, "double arrows or higher with decorations",
+                tikz_incompatibilities, prefix + "multiple heads",
               )
-            "bullet solid" =>
+            "harpoon" | "multimap" =>
               tikz_add_incompatibility(
-                tikz_incompatibilities, "double arrows or higher with decorations",
+                tikz_incompatibilities, prefix + style.head.name + " heads",
               )
             _ => ()
-          }
-
-          if edge.options.style.tail.name == "hook" {
-            tikz_add_incompatibility(
-              tikz_incompatibilities, "double arrows or higher with hook tails",
-            )
-          }
-
-          if edge.options.style.head.name == "epi" {
-            tikz_add_incompatibility(
-              tikz_incompatibilities, "double arrows or higher with multiple heads",
-            )
-          }
-          if edge.options.style.head.name == "harpoon" {
-            tikz_add_incompatibility(
-              tikz_incompatibilities, "double arrows or higher with harpoon heads",
-            )
           }
         }
 

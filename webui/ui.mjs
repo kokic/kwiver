@@ -93,6 +93,7 @@ Object.assign(CONSTANTS, {
     TYPST_PREAMBLE: "#set page(width: auto, height: auto, margin: 0em)\n#set text(font: \"New Computer Modern\", 32pt)\n",
     // Fletcher version.
     FLETCHER_VERSION: "0.5.8",
+    THEMES: { LIGHT: "light", DARK: "dark" },
 });
 
 /// Various states for the UI (e.g. whether cells are being rearranged, or connected, etc.).
@@ -711,11 +712,17 @@ class UI {
         // LaTeX colour definitions.
         this.colours = new Map();
 
-        // The URL from which the macros have been fetched (if at all).
+        // Retain the fetched source so undoing an inline edit can restore URL-based export.
         this.macro_url = null;
+        this.macro_url_text = null;
+        this.macro_text = null;
+        this.macro_update_number = 0;
 
         // The user settings, which are stored persistently across sessions in `localStorage`.
         this.settings = new Settings();
+
+        // Preserve the initial diagram in browser history on the first autosaved edit.
+        this.start_new_history = this.settings.get("quiver.autosave");
     }
 
     kwiver_runtime_payload() {
@@ -1358,13 +1365,12 @@ class UI {
     static kwiver_apply_runtime_label_colour(cell, origin = "ui.runtime.apply.label_colour") {
         const label = cell?.element?.query_selector(".label");
         if (label == null) {
+            if (cell?.is_edge() && !cell.arrow.label.element) return;
             throw new Error("[kwiver-only] " + origin + ": label element missing");
         }
 
-        label.set_style({
-            color: cell.kwiver_render_label_colour().css(),
-            fill: cell.kwiver_render_label_colour().css(),
-        });
+        const colour = cell.kwiver_render_label_colour();
+        label.set_style({ color: colour.is_not_black() ? colour.css() : null });
     }
 
     static kwiver_apply_runtime_cell_snapshot(
@@ -1765,31 +1771,6 @@ class UI {
         }
         const js_cells_by_id = js_by_id ?? this.kwiver_js_cells_by_id();
         return js_cells_by_id.get(endpoint_id) ?? null;
-    }
-
-    kwiver_runtime_edge_angle(edge, runtime_by_id = null, js_by_id = null) {
-        const runtime_is_loop = this.kwiver_runtime_edge_is_loop(edge, runtime_by_id);
-        if (runtime_is_loop === true) {
-            const runtime_options = this.kwiver_runtime_edge_options(edge, runtime_by_id);
-            return runtime_options === null ? null : deg_to_rad(runtime_options.angle);
-        }
-
-        const source = this.kwiver_runtime_edge_endpoint_cell(
-            edge,
-            "source",
-            runtime_by_id,
-            js_by_id,
-        );
-        const target = this.kwiver_runtime_edge_endpoint_cell(
-            edge,
-            "target",
-            runtime_by_id,
-            js_by_id,
-        );
-        if (!source || !target) {
-            return null;
-        }
-        return target.shape.origin.sub(source.shape.origin).angle();
     }
 
     kwiver_runtime_suggest_edge_options(
@@ -3316,6 +3297,7 @@ class UI {
 
         // Clear the quiver and update associated UI elements.
         this.clear_quiver("ui.reset");
+        this.load_macros_from_url("");
 
         // Update UI elements.
         this.panel.dismiss_port_pane(this);
@@ -3330,9 +3312,9 @@ class UI {
     /// Returns options that are not saved persistently in `settings`, but are used to modify
     /// export output.
     options() {
-        const { macro_url } = this;
         return {
-            macro_url,
+            macro_url: this.macro_url,
+            macro_text: this.macro_text,
             dimensions: this.diagram_size(),
             sep: this.panel.sep,
             scale: this.panel.port?.embed_scale?.element.valueAsNumber ?? 0,
@@ -3680,6 +3662,54 @@ class UI {
                 .add(".")
             );
         panes.push(welcome_pane);
+
+        const load_macro_url = async (url) => {
+            if (await this.load_macros_from_url(url, { manual: true })) this.autosave_diagram();
+        };
+        const macro_url_input = new DOM.Element("input", {
+            type: "text",
+            placeholder: "Paste URL here",
+        }).listen("input", (event, input) => {
+            if (event.inputType === "insertFromPaste" || input.value === "") {
+                load_macro_url(input.value);
+            }
+        });
+        const macros_input = new DOM.Element("textarea", { spellcheck: "false" })
+            .listen("input", (_, input) => {
+                this.load_inline_macros(input.value);
+                this.autosave_diagram();
+            });
+
+        this.macros_pane = new DOM.Div({ class: "pane hidden" })
+            .add(new DOM.Element("h1").add("Custom macros"))
+            .add(new DOM.Element("p").add("Paste a URL below to load custom macros and colours:"))
+            .add(macro_url_input)
+            .add(new DOM.Element("p").add("Or input them below (one definition per line):"))
+            .add(macros_input)
+            .add(new DOM.Element("p")
+                .add("See the ")
+                .add(new DOM.Link(
+                    "https://github.com/varkor/quiver/blob/master/tutorial.md#importing-macros-and-colours",
+                    "documentation",
+                    true,
+                ))
+                .add(" for more information.")
+            ).listen("keydown", (event) => {
+                const in_url = event.target === macro_url_input.element;
+                if (event.key === "Enter") {
+                    event.stopPropagation();
+                    if (in_url) {
+                        load_macro_url(event.target.value);
+                        event.target.blur();
+                    }
+                } else if (event.key === "Tab") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    (in_url ? macros_input : macro_url_input).element.focus();
+                }
+            });
+        panes.push(this.macros_pane);
+
         new DOM.Element("button").add("Get started").listen("click", () => {
             // There are technically other ways to dismiss the welcome pane (e.g. opening the
             // keyboard shortcuts pane without clicking this button). We choose not to set the
@@ -4033,12 +4063,7 @@ class UI {
             if (event.button === 0) {
                 if (this.in_mode(UIMode.Default)) {
                     event.preventDefault();
-                    // If we prevent the default behaviour, then the global inputs won't be blurred,
-                    // so we need to do that manually.
-                    const global = this.panel.global;
-                    for (const input of global.query_selector_all('input[type="text"]')) {
-                        input.element.blur();
-                    }
+                    this.dismiss_pane();
                     if (this.focus_point.class_list.contains("revealed")) {
                         // We only stop propagation in this branch, so that clicking once in an
                         // empty grid cell will deselect any selected cells, but clicking a second
@@ -5568,7 +5593,7 @@ class UI {
     /// actions (primarily keyboard shortcuts) will be disabled.)
     input_is_active() {
         // This may not be the label input, e.g. it may be the macros input.
-        return document.activeElement.matches('input[type="text"], div[contenteditable]')
+        return document.activeElement.matches('input[type="text"], div[contenteditable], textarea')
             && document.activeElement;
     }
 
@@ -5576,6 +5601,7 @@ class UI {
     dismiss_pane() {
         const unhidden_pane = this.element.query_selector(".pane:not(.hidden)");
         if (unhidden_pane !== null) {
+            unhidden_pane.query_selector(":focus")?.element.blur();
             unhidden_pane.class_list.add("hidden");
             this.element.query_selector(".version").class_list.add("hidden");
             return true;
@@ -5709,8 +5735,6 @@ class UI {
         // Constants for parameters of the grid pattern.
         // The (average) length of the dashes making up the cell border lines.
         const DASH_LENGTH = this.default_cell_size / 16;
-        // The border colour.
-        const BORDER_COLOUR = "lightgrey";
 
         const [width, height] = [document.body.offsetWidth, document.body.offsetHeight];
         const canvas = this.grid;
@@ -5719,7 +5743,8 @@ class UI {
         const scale = 2 ** this.scale;
 
         const context = canvas.context;
-        context.strokeStyle = BORDER_COLOUR;
+        // Safari does not reliably resolve currentColor for the canvas context.
+        context.strokeStyle = getComputedStyle(canvas.element).color;
         context.lineWidth = Math.max(1, CONSTANTS.GRID_BORDER_WIDTH * scale);
         context.setLineDash([DASH_LENGTH * scale]);
 
@@ -5760,6 +5785,23 @@ class UI {
         context.stroke();
     }
 
+    switch_theme(theme) {
+        if (this.theme === theme) {
+            return;
+        }
+        this.theme = theme;
+        const dark = theme === CONSTANTS.THEMES.DARK;
+        this.element.class_list.toggle("dark-theme", dark);
+        this.update_grid();
+        // Safari sometimes leaves the old body background painted until the next resize.
+        if (/^((?!chrome|android).)*safari/i.test(navigator.userAgent)) {
+            document.body.style.visibility = "hidden";
+            delay(() => document.body.style.visibility = "visible");
+        }
+        this.toolbar.element.query_selector('.action[data-name="dark-theme"] .name')
+            .replace(dark ? "Light theme" : "Dark theme");
+    }
+
     /// Get an `ArrowStyle` from the `options` associated to an edge.
     /// `ArrowStyle` is used simply for styling: we don't use it as an internal data representation
     /// for quivers. This helps keep a separation between structure and drawing, which makes it
@@ -5775,7 +5817,8 @@ class UI {
         // All arrow styles support labels, shifting, and colour.
         style.label_position = options.label_position / 100;
         style.shift = options.offset * CONSTANTS.EDGE_OFFSET_DISTANCE;
-        style.colour = options.colour.css();
+        // Only the display colour follows the theme; the diagram still exports black.
+        style.colour = options.colour.is_not_black() ? options.colour.css() : "currentColor";
 
         switch (options.style.name) {
             case "arrow":
@@ -5846,10 +5889,10 @@ class UI {
                         style.tails = CONSTANTS.ARROW_HEAD_STYLE.MONO;
                         break;
                     case "hook":
-                        style.tails = CONSTANTS.ARROW_HEAD_STYLE[{
-                            "top": "HOOK_TOP",
-                            "bottom": "HOOK_BOTTOM",
-                        }[options.style.tail.side]];
+                    case "coil":
+                        style.tails = CONSTANTS.ARROW_HEAD_STYLE[
+                            `${options.style.tail.name}_${options.style.tail.side}`.toUpperCase()
+                        ];
                         break;
                     case "arrowhead":
                         style.tails = CONSTANTS.ARROW_HEAD_STYLE.NORMAL;
@@ -5866,6 +5909,9 @@ class UI {
                         break;
                     case "epi":
                         style.heads = CONSTANTS.ARROW_HEAD_STYLE.EPI;
+                        break;
+                    case "multimap":
+                        style.heads = CONSTANTS.ARROW_HEAD_STYLE.MULTIMAP;
                         break;
                     case "harpoon":
                         style.heads = CONSTANTS.ARROW_HEAD_STYLE[{
@@ -6026,72 +6072,87 @@ class UI {
         this.colour_picker.update_latex_colours(this);
     }
 
-    /// Load macros from a URL.
-    load_macros_from_url(url) {
-        // Reset the stored macro URL. We don't want to store outdated URLs, but we also don't
-        // want to store invalid URLs, so we'll set `this.macro_url` when we succeed in fetching the
-        // definitions.
-        this.macro_url = null;
+    load_inline_macros(text) {
+        // Manual edits and embedded definitions supersede any pending URL request.
+        ++this.macro_update_number;
+        UI.dismiss_error("macro-load");
+        const textarea = this.macros_pane.query_selector("textarea").element;
+        if (textarea.value !== text) textarea.value = text;
+        text = text.trim();
+        this.macro_text = text === this.macro_url_text ? null : text;
+        this.load_macros(text);
+    }
 
-        const macro_input = this.panel.global.query_selector("input");
+    async load_macros_from_url(url, { manual = false } = {}) {
+        const update = ++this.macro_update_number;
+        const url_input = this.macros_pane.query_selector('input[type="text"]').element;
+        const textarea = this.macros_pane.query_selector("textarea").element;
         url = url.trim();
-        macro_input.element.value = url;
-
-        const success_indicator = macro_input.parent.query_selector(".success-indicator");
-        success_indicator.class_list.remove("success", "failure");
-
-        // Clear the error banner if it's an error caused by a previous failure of
-        // `load_macros`.
+        url_input.value = url;
         UI.dismiss_error("macro-load");
 
-        if (url !== "") {
-            success_indicator.class_list.add("unknown");
-            // CORS is terribly frustrating. We simply want to fetch some text, but are often
-            // unable to do so, because CORS is opt-in and most sites have not. To alleviate this
-            // problem, we try to prefix URLs that failed to load with the following service
-            // (which should surely not be necessary with `credentials: "omit"`). In doing so, we
-            // are hoping that the service never becomes malicious.
-            const CORS_PROXY = "https://api.allorigins.win/raw?url=";
+        // A shared URL already belongs to the diagram. A manually entered replacement
+        // only becomes its source once the fetch succeeds.
+        if (!manual || !url) {
+            this.macro_url = url || null;
+            this.macro_url_text = null;
+            this.macro_text = null;
+            textarea.value = "";
+            this.load_macros("");
+            if (!url) return true;
+        }
 
-            const attempt_to_fetch_macros = (url, prefix = "", repeat = true) => {
-                fetch(`${prefix}${url}`, { credentials: "omit" })
-                    .then((response) => response.text())
-                    .then((text) => {
-                        this.load_macros(text);
-                        this.macro_url = url;
-                        success_indicator.class_list.remove("unknown");
-                        success_indicator.class_list.add("success");
-                        macro_input.element.blur();
-                    })
-                    .catch(() => {
-                        if (repeat && !url.startsWith(CORS_PROXY)) {
-                            // Attempt to fetch using cors-anywhere.
-                            attempt_to_fetch_macros(url, CORS_PROXY, false);
-                            return;
-                        }
-                        UI.display_error(
-                            "Macro definitions could not be loaded " +
-                            "from the given URL.",
-                            "macro-load",
-                        );
-                        success_indicator.class_list.remove("unknown");
-                        success_indicator.class_list.add("failure");
-                    });
-            };
-            attempt_to_fetch_macros(url);
-        } else {
-            // If the URL is empty, we simply reset all macro and colour definitions (as if the user
-            // had never loaded any macros or colours).
-            this.macros = new Map();
-            this.colours = new Map();
-
-            // Rerender all the existing labels without the new macro definitions.
-            for (const cell of this.view_all_cells()) {
-                this.panel.render_maths(this, cell);
+        const CORS_PROXY = "https://proxy.cors.sh/";
+        const sources = url.startsWith(CORS_PROXY) ? [url] : [url, CORS_PROXY + url];
+        for (const source of sources) {
+            let text;
+            try {
+                const response = await fetch(source, { credentials: "omit" });
+                if (update !== this.macro_update_number) return false;
+                if (!response.ok) continue;
+                text = (await response.text()).trim();
+            } catch {
+                if (update !== this.macro_update_number) return false;
+                continue;
             }
+            if (update !== this.macro_update_number) return false;
+            this.macro_text = null;
+            this.macro_url = url;
+            this.macro_url_text = text;
+            textarea.value = text;
+            this.load_macros(text);
+            url_input.blur();
+            return true;
+        }
+        UI.display_error("Macro definitions could not be loaded from the given URL.", "macro-load");
+        return false;
+    }
 
-            // Update the LaTeX colour palette group.
-            this.colour_picker.update_latex_colours(this);
+    diagram_url() {
+        return this.bridge_quiver.export(
+            "base64",
+            this.settings,
+            this.options(),
+            this.definitions(),
+        ).data;
+    }
+
+    save_diagram(is_necessary = true) {
+        const url = this.diagram_url();
+        if (is_necessary || url !== window.location.href) {
+            history.pushState({}, "", url);
+        }
+    }
+
+    autosave_diagram() {
+        if (this.start_new_history) {
+            this.start_new_history = false;
+            this.save_diagram();
+        } else if (this.settings.get("quiver.autosave")) {
+            const url = this.diagram_url();
+            if (url !== window.location.href) {
+                history.replaceState({}, "", url);
+            }
         }
     }
 }
@@ -6147,6 +6208,7 @@ class History {
         if (invoke) {
             this.redo(ui);
         } else {
+            ui.autosave_diagram();
             ++this.present;
         }
 
@@ -6206,6 +6268,7 @@ class History {
             if (unchanged) {
                 this.pop(ui);
             }
+            ui.autosave_diagram();
         } else {
             // If this is the start of our property modification, we need to add a new history
             // event.
@@ -6356,7 +6419,7 @@ class History {
                     expected.radius = -expected.radius;
                 }
                 if (expected.style.name === "arrow") {
-                    if (expected.style.tail.name === "hook") {
+                    if (["hook", "coil"].includes(expected.style.tail.name)) {
                         expected.style.tail.side = kwiver_flip_side(expected.style.tail.side);
                     }
                     if (expected.style.head.name === "harpoon") {
@@ -7262,6 +7325,7 @@ class History {
             }
 
             ui.toolbar.update(ui);
+            ui.autosave_diagram();
 
             return true;
         }
@@ -7291,6 +7355,7 @@ class History {
             }
 
             ui.toolbar.update(ui);
+            ui.autosave_diagram();
 
             return true;
         }
@@ -7810,6 +7875,10 @@ class Panel {
             ["bottom-hook", "Bottom hook",
                 { name: "hook", side: "bottom" }, `${key_index++}`, ["short"]],
             ["arrowhead", "Arrowhead", { name: "arrowhead"}, `${key_index++}`],
+            ["top-coil", "Top coil",
+                { name: "coil", side: "top" }, `${key_index++}`, ["short", "start-of-line"]],
+            ["bottom-coil", "Bottom coil",
+                { name: "coil", side: "bottom" }, `${key_index++}`, ["short"]],
         ];
         const tail_style_values = new Map(
             tail_style_entries.map(([value, , data]) => [value, data]),
@@ -7904,6 +7973,7 @@ class Panel {
                 { name: "harpoon", side: "top" }, `${key_index++}`, ["short", "start-of-line"]],
             ["bottom-harpoon", "Bottom harpoon",
                 { name: "harpoon", side: "bottom" }, `${key_index++}`, ["short"]],
+            ["multimap", "Multimap", { name: "multimap" }, `${key_index++}`],
         ];
         const head_style_values = new Map(
             head_style_entries.map(([value, , data]) => [value, data]),
@@ -8239,7 +8309,7 @@ class Panel {
                         warning.add("The exported diagram requires additional packages:");
                         const list = new DOM.Element("ul").add_to(warning);
                         for (const [library, reasons] of dependencies) {
-                            const package_name = library === "quiver 1.6.0" ? "quiver" : library;
+                            const package_name = library.startsWith("quiver ") ? "quiver" : library;
                             new DOM.Element("li").add_to(list)
                                 .add(new DOM.Link(`https://ctan.org/pkg/${package_name}`, library, true))
                                 .add(`, for ${Array.from(reasons).join("; ")}.`);
@@ -8427,6 +8497,14 @@ class Panel {
                     const embed_scale = new DOM.Element("input", {
                         type: "range", min: "-1", max: "1", step: "0.25", value: "0",
                     }).listen("input", () => refresh_export("html", true));
+                    const embed_theme = new DOM.Element("select", { name: "embed_theme" })
+                        .add(new DOM.Element("option", { value: CONSTANTS.THEMES.LIGHT }).add("Light"))
+                        .add(new DOM.Element("option", { value: CONSTANTS.THEMES.DARK }).add("Dark"))
+                        .listen("change", (event) => {
+                            ui.settings.set("export.embed.theme", event.target.value);
+                            refresh_export("html", true);
+                        });
+                    embed_theme.element.value = ui.settings.get("export.embed.theme");
                     embed_options = new DOM.Div({ class: "options embed hidden" })
                         .add(new DOM.Element("label")
                             .add(fixed_size_checkbox)
@@ -8435,6 +8513,7 @@ class Panel {
                         .add(new DOM.Element("label").add("Width: ").add(embed_size.width))
                         .add(new DOM.Element("label").add("Height: ").add(embed_size.height))
                         .add(new DOM.Element("label").add("Scale: ").add(embed_scale))
+                        .add(new DOM.Element("label").add("Theme:").add(embed_theme))
                         .add_to(port_pane);
 
                     const checkboxes = [
@@ -9390,7 +9469,22 @@ class Panel {
             new DOM.Element("label").add("Renderer: ")
         ).add(renderer_select).add(
             new DOM.Element("label").add("Import: ").set_attributes({ "class": "katex-only" })
-        ).add(import_from_tikz).add(
+        ).add(import_from_tikz)
+        .add(new DOM.Element("button", { class: "katex-only" }).add("Macros")
+            .listen("click", () => {
+                const pane = ui.macros_pane;
+                const is_hidden = pane.class_list.contains("hidden");
+                if (!this.dismiss_port_pane(ui)) {
+                    ui.dismiss_pane();
+                }
+                if (is_hidden) {
+                    pane.query_selector("textarea").element.value = ui.macro_text
+                        ?? ui.macro_url_text ?? "";
+                    pane.class_list.remove("hidden");
+                    pane.query_selector('input[type="text"]').element.focus();
+                }
+            })
+        ).add(
             new DOM.Element("label").add("Export: ")
         ).add(
             // The shareable link button.
@@ -9404,29 +9498,7 @@ class Panel {
               .listen("click", () => {
                   display_port_pane("export", "html");
               })
-        ).add(export_to_latex).add(export_to_typst).add(
-            new DOM.Div({ class: "indicator-container katex-only" }).add(
-                new DOM.Element("label").add("Macros: ")
-                    .add(
-                        new DOM.Element("input", {
-                            type: "text",
-                            placeholder: "Paste URL here",
-                        }).listen("wheel", (event) => {
-                            event.stopImmediatePropagation();
-                        }, { passive: true }).listen("keydown", (event, input) => {
-                            if (event.key === "Enter") {
-                                event.stopPropagation();
-                                ui.load_macros_from_url(input.value);
-                                input.blur();
-                            }
-                        }).listen("paste", (_, input) => {
-                            delay(() => ui.load_macros_from_url(input.value));
-                        })
-                    ).add(
-                        new DOM.Div({ class: "success-indicator" })
-                    )
-            )
-        );
+        ).add(export_to_latex).add(export_to_typst);
 
         // Prevent propagation of pointer events when interacting with the global options.
         this.global.listen(pointer_event("down"), (event) => {
@@ -9853,7 +9925,6 @@ class Panel {
             const values = new Map([
                 ["{label}", selection_state.label],
                 ["{label_colour}", selection_state.label_colour],
-                ["{edge_angle}", selection_state.edge_angle],
                 ["label_alignment", selection_state.label_alignment],
                 ["{label_position}", selection_state.label_position],
                 ["{offset}", selection_state.offset],
@@ -9868,6 +9939,19 @@ class Panel {
                 ["body-type", selection_state.body_type],
                 ["head-type", selection_state.head_type],
             ]);
+            // Grid coordinates omit variable cell sizes and the rendered centres of curved edges.
+            // Compare directions before rounding the common angle to a quarter turn.
+            for (const cell of ui.selection) {
+                if (!cell.is_edge()) {
+                    continue;
+                }
+                const angle = cell.kwiver_render_angle();
+                if (values.has("{edge_angle}") && values.get("{edge_angle}") !== angle) {
+                    values.set("{edge_angle}", null);
+                    break;
+                }
+                values.set("{edge_angle}", angle);
+            }
             const all_edges_are_arrows = selection_state.all_edges_are_arrows;
             const corners = selection_state.corners;
             const inverse_corners = selection_state.inverse_corners;
@@ -10022,17 +10106,9 @@ class Panel {
             ep_target.class_list.toggle("hidden", !ep_target_visible);
             ep_target.query_selector('input[type="checkbox"]').element.checked =
                 ep_target_visible && selection_state.endpoint_positioning_target_checked;
-
-            // Enable all inputs in the global section of the panel.
-            this.global.query_selector_all(`input[type="text"]`).forEach((input) => {
-                input.element.disabled = false;
-            });
         } else {
             // Disable all the inputs.
             this.element.query_selector_all("input, button")
-                .forEach((input) => input.element.disabled = true);
-            // Disable the macro input.
-            this.global.query_selector_all('input[type="text"]')
                 .forEach((input) => input.element.disabled = true);
         }
 
@@ -10446,16 +10522,7 @@ class Toolbar {
             "Save",
             "save",
             [{ key: "S", modifier: true, context: Shortcuts.SHORTCUT_PRIORITY.Always }],
-            () => {
-                const { data } = ui.bridge_quiver.export(
-                    "base64",
-                    ui.settings,
-                    ui.options(),
-                    ui.definitions(),
-                );
-                // `data` is the new URL.
-                history.pushState({}, "", data);
-            },
+            () => ui.save_diagram(),
         );
 
         add_action(
@@ -10531,149 +10598,63 @@ class Toolbar {
         );
 
         const transform = add_subtoolbar("Transform", "transform");
-        const require_runtime_transform_edges = (context) => {
-            const runtime_by_id = ui.kwiver_runtime_cells_by_id();
-            if (runtime_by_id === null) {
-                throw new Error("[kwiver-only] " + context + ": runtime snapshot unavailable");
-            }
+        const add_transform = (label, name, position, angle, reflect = false) => {
+            add_action(label, name, [], () => {
+                const bounds = ui.view_bounding_rect();
+                if (bounds === null) {
+                    return;
+                }
+                const [[x_min, y_min], [x_max, y_max]] = bounds;
+                const displacements = ui.view_vertices().map((vertex) => {
+                    const from = vertex.position;
+                    const [x, y] = position({
+                        left: from.x - x_min,
+                        right: x_max - from.x,
+                        top: from.y - y_min,
+                        bottom: y_max - from.y,
+                    });
+                    return { vertex, from, to: new Position(x_min + x, y_min + y) };
+                });
 
-            const nonloop_edges = [];
-            const loop_edges = [];
-            for (const edge of ui.view_edges()) {
-                const runtime_edge = ui.kwiver_runtime_edge_snapshot(edge, runtime_by_id);
-                const runtime_options = ui.kwiver_runtime_edge_options(edge, runtime_by_id);
-                if (runtime_edge === null || runtime_options === null) {
-                    throw new Error("[kwiver-only] " + context + ": runtime edge snapshot invalid");
+                const runtime_by_id = ui.kwiver_runtime_cells_by_id();
+                if (runtime_by_id === null) {
+                    throw new Error(`[kwiver-only] ui.toolbar.${name}: runtime snapshot unavailable`);
                 }
-                if (Number(runtime_edge.source_id) === Number(runtime_edge.target_id)) {
-                    loop_edges.push({ edge, angle: runtime_options.angle });
-                } else {
-                    nonloop_edges.push(edge);
+                const edges = ui.view_edges();
+                const angles = [];
+                for (const edge of edges) {
+                    const loop = ui.kwiver_runtime_edge_is_loop(edge, runtime_by_id);
+                    const options = ui.kwiver_runtime_edge_options(edge, runtime_by_id);
+                    if (loop === null || options === null) {
+                        throw new Error(`[kwiver-only] ui.toolbar.${name}: runtime edge snapshot invalid`);
+                    }
+                    if (loop) {
+                        angles.push({ edge, from: options.angle, to: angle(options.angle) });
+                    }
                 }
-            }
-            return { nonloop_edges, loop_edges };
+
+                const actions = [{ kind: "move", displacements }];
+                if (reflect) {
+                    // Reversing a loop would also change its angle after undo restores it.
+                    actions.push({ kind: "flip", cells: edges });
+                }
+                actions.push({ kind: "angle", angles });
+                ui.history.add(ui, actions, true);
+            }, transform);
         };
 
-        add_action(
-            "Flip hor.",
-            "flip-hor",
-            [],
-            () => {
-                const vertices = ui.view_vertices();
-                const bounding_rect = ui.view_bounding_rect();
-                if (bounding_rect !== null) {
-                    const { nonloop_edges, loop_edges } = require_runtime_transform_edges(
-                        "ui.toolbar.flip_hor",
-                    );
-                    const [[x_min,], [x_max,]] = bounding_rect;
-                    ui.history.add(ui, [{
-                        kind: "move",
-                        displacements: vertices.map((vertex) => ({
-                            vertex,
-                            from: vertex.position,
-                            to: new Position(
-                                x_min + (x_max - vertex.position.x),
-                                vertex.position.y,
-                            ),
-                        })),
-                    }, {
-                        kind: "flip",
-                        cells: nonloop_edges,
-                    },
-                    {
-                        kind: "reverse",
-                        cells: loop_edges.map(({ edge }) => edge),
-                    },
-                    {
-                        kind: "angle",
-                        angles: loop_edges.map(({ edge, angle }) => ({
-                            edge,
-                            from: angle,
-                            to: 180 - angle,
-                        })),
-                    }], true);
-                }
-            },
-            transform
-        );
-        add_action(
-            "Flip ver.",
-            "flip-ver",
-            [],
-            () => {
-                const vertices = ui.view_vertices();
-                const bounding_rect = ui.view_bounding_rect();
-                if (bounding_rect !== null) {
-                    const { nonloop_edges, loop_edges } = require_runtime_transform_edges(
-                        "ui.toolbar.flip_ver",
-                    );
-                    const [[, y_min], [, y_max]] = bounding_rect;
-                    ui.history.add(ui, [{
-                        kind: "move",
-                        displacements: vertices.map((vertex) => ({
-                            vertex,
-                            from: vertex.position,
-                            to: new Position(
-                                vertex.position.x,
-                                y_min + (y_max - vertex.position.y),
-                            ),
-                        })),
-                    }, {
-                        kind: "flip",
-                        cells: nonloop_edges,
-                    },
-                    {
-                        kind: "reverse",
-                        cells: loop_edges.map(({ edge }) => edge),
-                    },
-                    {
-                        kind: "angle",
-                        angles: loop_edges.map(({ edge, angle }) => ({
-                            edge,
-                            from: angle,
-                            to: -angle,
-                        })),
-                    }], true);
-                }
-            },
-            transform
-        );
-        add_action(
-            "Rotate",
-            "rotate",
-            [],
-            () => {
-                const vertices = ui.view_vertices();
-                const bounding_rect = ui.view_bounding_rect();
-                if (bounding_rect !== null) {
-                    const { loop_edges } = require_runtime_transform_edges(
-                        "ui.toolbar.rotate",
-                    );
-                    const [[x_min, y_min], [x_max,]] = bounding_rect;
-                    ui.history.add(ui, [{
-                        kind: "move",
-                        displacements: vertices.map((vertex) => ({
-                            vertex,
-                            from: vertex.position,
-                            to: new Position(
-                                x_min + (vertex.position.y - y_min),
-                                y_min - (vertex.position.x - x_max),
-                            ),
-                        })),
-                    }, {
-                        kind: "angle",
-                        angles: loop_edges.map(({ edge, angle }) => {
-                            let to = angle - 90;
-                            if (to < -180) {
-                                to += 360;
-                            }
-                            return { edge, from: angle, to };
-                        }),
-                    }], true);
-                }
-            },
-            transform
-        );
+        const flip_hor = (angle) => 180 - angle;
+        const rotate_acw = (angle) => angle - 90 < -180 ? angle + 270 : angle - 90;
+        add_transform("Flip hor.", "flip-hor", ({ right, top }) => [right, top], flip_hor, true);
+        add_transform("Flip ver.", "flip-ver", ({ left, bottom }) => [left, bottom],
+            (angle) => -angle, true);
+        add_transform("Flip diag.", "flip-diag-nw", ({ bottom, right }) => [bottom, right],
+            (angle) => flip_hor(rotate_acw(angle)), true);
+        add_transform("Flip diag.", "flip-diag-ne", ({ top, left }) => [top, left],
+            (angle) => rotate_acw(flip_hor(angle)), true);
+        add_transform("Rotate", "rotate-cw", ({ bottom, left }) => [bottom, left],
+            (angle) => rotate_acw(rotate_acw(rotate_acw(angle))));
+        add_transform("Rotate", "rotate-acw", ({ top, right }) => [top, right], rotate_acw);
 
         add_action(
             "Centre view",
@@ -10767,6 +10748,32 @@ class Toolbar {
             settings,
         );
 
+        const autosave_action = add_action(
+            "Autosave",
+            "autosave-on",
+            [],
+            () => {
+                const autosave = !ui.settings.get("quiver.autosave");
+                ui.settings.set("quiver.autosave", autosave);
+                ui.start_new_history = autosave;
+                if (autosave) {
+                    ui.save_diagram(false);
+                }
+                update_autosave_action();
+            },
+            settings,
+        );
+        const update_autosave_action = () => {
+            const autosave = ui.settings.get("quiver.autosave");
+            autosave_action.query_selector(".name").replace(
+                autosave ? new DOM.Element("s").add("Autosave") : "Autosave",
+            );
+            autosave_action.query_selector(".symbol img").set_attributes({
+                src: `icons/autosave-${autosave ? "off" : "on"}.svg`,
+            });
+        };
+        update_autosave_action();
+
         add_action(
             "Shortcuts",
             "shortcuts",
@@ -10776,9 +10783,7 @@ class Toolbar {
             () => {
                 const hidden = ui.element.query_selector("#keyboard-shortcuts-pane").class_list
                     .contains("hidden");
-                ui.element.query_selector_all(".pane").forEach((pane) => {
-                    pane.class_list.add("hidden");
-                });
+                ui.dismiss_pane();
                 ui.element.query_selector("#keyboard-shortcuts-pane").class_list
                     .toggle("hidden", !hidden);
                 ui.element.query_selector(".version").class_list.add("hidden");
@@ -10792,13 +10797,24 @@ class Toolbar {
             () => {
                 const hidden = ui.element.query_selector("#about-pane").class_list
                     .contains("hidden");
-                ui.element.query_selector_all(".pane").forEach((pane) => {
-                    pane.class_list.add("hidden");
-                });
+                ui.dismiss_pane();
                 ui.element.query_selector("#about-pane").class_list.toggle("hidden", !hidden);
                 ui.element.query_selector(".version").class_list.toggle("hidden", !hidden);
             },
         );
+
+        add_action(
+            "Dark theme",
+            "dark-theme",
+            [],
+            () => {
+                ui.switch_theme(ui.theme === CONSTANTS.THEMES.DARK
+                    ? CONSTANTS.THEMES.LIGHT : CONSTANTS.THEMES.DARK);
+                ui.settings.set("quiver.theme", ui.theme);
+            },
+            settings,
+        );
+        ui.switch_theme(ui.settings.get("quiver.theme"));
 
         // Disable those buttons that need to be disabled.
         this.update(ui);
@@ -11371,13 +11387,7 @@ class Cell {
 
         const content_element = this.content_element;
 
-        // Set the label colour.
-        if (this.kwiver_render_label_colour().is_not_black()) {
-            this.element.query_selector(".label").set_style({
-                color: this.kwiver_render_label_colour().css(), // This is for KaTeX rendering.
-                fill: this.kwiver_render_label_colour().css(), // This is for Typst rendering.
-            });
-        }
+        UI.kwiver_apply_runtime_label_colour(this);
 
         // For cells with a separate `content_element`, we allow the cell to be moved
         // by dragging its `element` (under the assumption it doesn't totally overlap
@@ -11440,12 +11450,6 @@ class Cell {
                     event.stopPropagation();
                     event.preventDefault();
                     ui.dismiss_pane();
-
-                    // If we prevent the default behaviour, then the global inputs won't be blurred,
-                    // so we need to do that manually.
-                    for (const input of ui.panel.global.query_selector_all('input[type="text"]')) {
-                        input.element.blur();
-                    }
 
                     was_previously_selected = !event.shiftKey && !event.metaKey && !event.ctrlKey
                         && ui.selection.has(this) &&
@@ -11807,8 +11811,16 @@ export class Edge extends Cell {
         this.phantom_shape = new Shape.Endpoint(Point.zero());
 
         this.kwiver_set_render_endpoints(source, target);
-
+        // The first draw creates the label and endpoint handles used by initialise.
+        this.render(ui);
         this.initialise(ui);
+    }
+
+    kwiver_render_angle() {
+        const source = this.kwiver_render_source();
+        const target = this.kwiver_render_target();
+        return source === target ? deg_to_rad(this.kwiver_render_options().angle)
+            : target.shape.origin.sub(source.shape.origin).angle();
     }
 
     /// A set of defaults for edge options: a basic arrow (→).
@@ -11875,7 +11887,9 @@ export class Edge extends Cell {
         super.initialise(ui);
 
         // We allow users to reconnect edges to different cells by dragging their endpoint handles.
-        const reconnect = (event, end) => {
+        this.element.element.addEventListener(pointer_event("down"), (event) => {
+            if (event.button !== 0 || !event.target.matches(".arrow-endpoint")) return;
+            const end = event.target.classList.contains("source") ? "source" : "target";
             event.stopPropagation();
             event.preventDefault();
             // We don't get the default blur behaviour here, as we've prevented it, so we have to do
@@ -11891,21 +11905,7 @@ export class Edge extends Cell {
                 end,
                 edge: this,
             }));
-        };
-
-        // Set up the endpoint handle interaction events.
-        for (const end of ["source", "target"]) {
-            const handle = this.arrow.element.query_selector(`.arrow-endpoint.${end}`);
-            // If an invalid edge has been created (e.g. during tikz-cd parsing), the arrow may not
-            // have handles.
-            if (handle !== null) {
-                handle.listen(pointer_event("down"), (event) => {
-                    if (event.button === 0) {
-                        reconnect(event, end);
-                    }
-                });
-            }
-        }
+        }, { capture: true });
 
         ui.panel.render_maths(ui, this);
     }
@@ -11943,13 +11943,19 @@ export class Edge extends Cell {
         }
 
         UI.update_style(this.arrow, preview_options);
+        const had_label = this.arrow.label.element !== null;
         this.arrow.redraw();
+        // A previously invalid edge may only now have enough room for its first label.
+        if (!had_label && this.arrow.label.element && this.element.class_list.contains("cell")) {
+            UI.kwiver_apply_runtime_label_colour(this);
+            ui.panel.render_maths(ui, this);
+        }
 
         // Safari has a longstanding bug (https://bugs.webkit.org/show_bug.cgi?id=23113),
         // which means we need to correct the position of the label. We could do this
         // consistently and cleanly across browsers, but Safari is _wrong_ and deserves to
         // be treated like the subpar implementation that it is.
-        if (/^((?!chrome|android).)*safari/i.test(navigator.userAgent)) {
+        if (this.arrow.label.element && /^((?!chrome|android).)*safari/i.test(navigator.userAgent)) {
             // The `transform` attribute has the form `translate(x, y) rotate(angle x y)` for
             // every label alignment but `OVER`, in which the `rotate` command is omitted.
             const [x, y, angle = 0] = this.arrow.label.element.parent.get_attribute("transform")
@@ -12112,9 +12118,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // The `embed` parameter means that we should disable all UI elements and user interaction,
         // because the diagram is being displayed in an `<iframe>`.
-        if (query_data.has("embed")) {
-            ui.switch_mode(new UIMode.Embedded())
+        const embedded = query_data.has("embed");
+        if (embedded) {
+            ui.switch_mode(new UIMode.Embedded());
         }
+
+        // URL overrides are temporary; an embed must not inherit the viewer's preference.
+        let theme = embedded ? CONSTANTS.THEMES.LIGHT : ui.settings.get("quiver.theme");
+        if (query_data.has("theme")) {
+            const requested = query_data.get("theme");
+            if (Object.values(CONSTANTS.THEMES).includes(requested)) {
+                theme = requested;
+            } else {
+                UI.display_error("Unknown theme.");
+            }
+        }
+        ui.switch_theme(theme);
 
         // Set the renderer if it has been explicitly specified.
         if (query_data.has("r")) {
@@ -12205,14 +12224,16 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (!ui.kwiver_apply_runtime_selection(runtime_selection)) {
                     throw new Error("[kwiver-only] ui.bootstrap.query: selection sync failed");
                 }
-                // If there is a `macro_url`, load the macros from it.
-                if (query_data.has("macro_url")) {
+                // Embedded definitions take precedence; never start a competing URL request.
+                if (query_data.has("macros")) {
+                    ui.load_inline_macros(decodeURIComponent(query_data.get("macros")));
+                } else if (query_data.has("macro_url")) {
                     ui.load_macros_from_url(decodeURIComponent(query_data.get("macro_url")));
                 }
                 // Adjust the diagram scale to fit the screen in embedded view.
                 // However, we have to be careful to only do this if the user
                 // hasn't already set the scale explicitly.
-                if (query_data.has("embed") && !Number.isFinite(scale)) {
+                if (embedded && !Number.isFinite(scale)) {
                     ui.scale_to_fit();
                 }
                 dismiss_loading_screen();

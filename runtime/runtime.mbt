@@ -374,6 +374,9 @@ fn runtime_dispatch_tikz_options_from_input(
 ) -> @engine.TikzCdExportOptions raise {
   let options_input = runtime_dispatch_object_field_or_self(input, "options")
   let mut options = @engine.TikzCdExportOptions::default()
+  if runtime_dispatch_optional_string(options_input, "macro_text") is Some(text) {
+    options = options.with_macro_text(text)
+  }
 
   match runtime_dispatch_optional_string(options_input, "share_base_url") {
     Some(value) => options = options.with_share_base_url(value)
@@ -506,6 +509,9 @@ fn runtime_dispatch_fletcher_options_from_input(
 ) -> @engine.FletcherExportOptions {
   let options_input = runtime_dispatch_object_field_or_self(input, "options")
   let mut options = @engine.FletcherExportOptions::default()
+  if runtime_dispatch_optional_string(options_input, "macro_text") is Some(text) {
+    options = options.with_macro_text(text)
+  }
 
   match runtime_dispatch_optional_string(options_input, "share_base_url") {
     Some(value) => options = options.with_share_base_url(value)
@@ -531,6 +537,12 @@ fn runtime_dispatch_html_options_from_input(
   let mut options = @engine.HtmlEmbedExportOptions::default().with_scale(
     runtime_dispatch_optional_double(options_input, "scale").unwrap_or(0.0),
   )
+  if runtime_dispatch_optional_string(options_input, "macro_text") is Some(text) {
+    options = options.with_macro_text(text)
+  }
+  if runtime_dispatch_optional_string(options_input, "theme") is Some("dark") {
+    options = options.with_dark_theme()
+  }
 
   match runtime_dispatch_optional_string(options_input, "share_base_url") {
     Some(value) => options = options.with_share_base_url(value)
@@ -1041,9 +1053,9 @@ fn runtime_flip_options(
       out = out.with_radius(-out.radius)
     }
     if out.style.name == "arrow" {
-      if out.style.tail.name == "hook" {
+      if out.style.tail.name is ("hook" | "coil") {
         out = out.with_style_tail(
-          "hook",
+          out.style.tail.name,
           side=runtime_flip_side(out.style.tail.side),
         )
       }
@@ -2207,7 +2219,17 @@ pub fn BrowserRuntime::dispatch_json(
       let input = runtime_dispatch_input_object_or_empty(root)
       let settings = runtime_dispatch_fletcher_settings_from_input(input)
       let options = runtime_dispatch_fletcher_options_from_input(input)
-      result = Json::string(self.render_fletcher(settings~, options~))
+      let exported = self.adapter.quiver.export_fletcher_result(settings~, options~)
+      result = if runtime_dispatch_optional_bool(input, "include_metadata") != Some(true) {
+        Json::string(exported.data)
+      } else {
+        Json::object({
+          "data": Json::string(exported.data),
+          "incompatibilities": Json::array(
+            exported.metadata.fletcher_incompatibilities.map(Json::string),
+          ),
+        })
+      }
     }
     "render_html_embed" => {
       let input = runtime_dispatch_input_object_or_empty(root)

@@ -120,6 +120,11 @@ export class Quiver {
                         runtime_cells,
                         "quiver.import.tikz-cd",
                     );
+                    if (bridged.macro_text != null) {
+                        ui.load_inline_macros(bridged.macro_text);
+                    } else if (bridged.macro_url) {
+                        ui.load_macros_from_url(bridged.macro_url);
+                    }
                     return { diagnostics: [] };
                 }
 

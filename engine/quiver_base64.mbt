@@ -2,6 +2,7 @@
 pub struct Base64ShareUrlParts {
   payload : String?
   macro_url : String?
+  macro_text : String?
   renderer : String?
   embed : Bool
 }
@@ -10,6 +11,7 @@ pub struct Base64ShareUrlParts {
 pub struct Base64ShareImportResult {
   quiver : Quiver
   macro_url : String?
+  macro_text : String?
   renderer : String?
   embed : Bool
 }
@@ -265,28 +267,21 @@ pub fn Quiver::extract_base64_share_reference(input : String) -> String? {
 fn base64_parse_share_segment(
   segment : String,
   allow_bare_payload : Bool,
-  payload : String?,
-  macro_url : String?,
-  renderer_raw : String?,
-  embed : Bool,
-) -> (String?, String?, String?, Bool) {
+  initial : Base64ShareUrlParts,
+) -> Base64ShareUrlParts {
   if segment == "" {
-    return (payload, macro_url, renderer_raw, embed)
+    return initial
   }
-
-  let mut payload = payload
-  let mut macro_url = macro_url
-  let mut renderer_raw = renderer_raw
-  let mut embed = embed
-
   if !segment.contains("=") {
     if segment == "embed" {
-      embed = true
+      return { ..initial, embed: true }
     } else if allow_bare_payload {
-      payload = Some(segment)
+      return { ..initial, payload: Some(segment) }
     }
-    return (payload, macro_url, renderer_raw, embed)
+    return initial
   }
+
+  let mut parts = initial
 
   for pair_view in segment.split("&") {
     let pair = pair_view.to_owned()
@@ -294,7 +289,7 @@ fn base64_parse_share_segment(
       continue
     }
     if pair == "embed" {
-      embed = true
+      parts = { ..parts, embed: true }
       continue
     }
 
@@ -302,21 +297,29 @@ fn base64_parse_share_segment(
       Some(index) => {
         let key = pair.unsafe_substring(start=0, end=index)
         let value = pair.unsafe_substring(start=index + 1, end=pair.length())
-        if key == "q" {
-          payload = Some(value)
-        } else if key == "macro_url" {
-          macro_url = Some(base64_percent_decode_component(value))
-        } else if key == "r" {
-          renderer_raw = Some(base64_percent_decode_component(value))
-        } else if key == "embed" {
-          embed = true
+        match key {
+          "q" => parts = { ..parts, payload: Some(value) }
+          "macros" => {
+            let text = base64_percent_decode_component(value).trim().to_owned()
+            parts = { ..parts, macro_text: Some(text), macro_url: None }
+          }
+          "macro_url" if parts.macro_text is None => {
+            let url = base64_percent_decode_component(value)
+            parts = { ..parts, macro_url: Some(url) }
+          }
+          "r" => {
+            let renderer = base64_percent_decode_component(value)
+            parts = { ..parts, renderer: Some(renderer) }
+          }
+          "embed" => parts = { ..parts, embed: true }
+          _ => ()
         }
       }
       None => ()
     }
   }
 
-  (payload, macro_url, renderer_raw, embed)
+  parts
 }
 
 ///|
@@ -324,97 +327,42 @@ pub fn Quiver::parse_base64_share_url(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> Base64ShareUrlParts {
+  let empty : Base64ShareUrlParts = {
+    payload: None,
+    macro_url: None,
+    macro_text: None,
+    renderer: None,
+    embed: false,
+  }
   let is_url = input.contains("://")
   let has_hash = input.contains("#")
   if !has_hash && !is_url {
     let is_fragment_query = input.has_prefix("q=") ||
       input.has_prefix("r=") ||
+      input.has_prefix("macros=") ||
       input.has_prefix("macro_url=") ||
       input.has_prefix("embed") ||
       input.contains("&")
     if !is_fragment_query {
-      return {
-        payload: Some(input),
-        macro_url: None,
-        renderer: None,
-        embed: false,
-      }
+      return { ..empty, payload: Some(input) }
     }
   }
 
-  let mut payload : String? = None
-  let mut macro_url : String? = None
-  let mut renderer_raw : String? = None
-  let mut embed = false
-
-  if is_url {
-    let fragment = if has_hash {
-      base64_normalise_fragment(base64_share_url_fragment(input))
-    } else {
-      ""
-    }
-    let query = base64_normalise_fragment(base64_share_url_query(input))
-    if fragment == "" && query == "" {
-      return { payload: None, macro_url: None, renderer: None, embed: false, }
-    }
-
-    let parsed_fragment = base64_parse_share_segment(
-      fragment, false, payload, macro_url, renderer_raw, embed,
-    )
-    let (
-      payload_after_fragment,
-      macro_after_fragment,
-      renderer_after_fragment,
-      embed_after_fragment,
-    ) = parsed_fragment
-
-    let parsed_query = base64_parse_share_segment(
-      query, false, payload_after_fragment, macro_after_fragment, renderer_after_fragment,
-      embed_after_fragment,
-    )
-    let (
-      payload_after_query,
-      macro_after_query,
-      renderer_after_query,
-      embed_after_query,
-    ) = parsed_query
-
-    payload = payload_after_query
-    macro_url = macro_after_query
-    renderer_raw = renderer_after_query
-    embed = embed_after_query
+  let fragment = if is_url && !has_hash {
+    ""
   } else {
-    let fragment_raw = if has_hash {
-      base64_share_url_fragment(input)
-    } else {
-      input
-    }
-    let fragment = base64_normalise_fragment(fragment_raw)
-    if fragment == "" {
-      return { payload: None, macro_url: None, renderer: None, embed: false, }
-    }
-
-    let parsed = base64_parse_share_segment(
-      fragment, true, payload, macro_url, renderer_raw, embed,
-    )
-    let (
-      payload_after_fragment,
-      macro_after_fragment,
-      renderer_after_fragment,
-      embed_after_fragment,
-    ) = parsed
-    payload = payload_after_fragment
-    macro_url = macro_after_fragment
-    renderer_raw = renderer_after_fragment
-    embed = embed_after_fragment
+    base64_normalise_fragment(base64_share_url_fragment(input))
   }
-
-  let renderer = match renderer_raw {
-    Some(value) => if value == default_renderer { None } else { Some(value) }
-    None => None
+  let mut parts = base64_parse_share_segment(fragment, !is_url, empty)
+  if is_url {
+    let query = base64_normalise_fragment(base64_share_url_query(input))
+    parts = base64_parse_share_segment(query, false, parts)
   }
-
-  { payload, macro_url, renderer, embed, }
+  if parts.renderer == Some(default_renderer) {
+    { ..parts, renderer: None }
+  } else {
+    parts
+  }
 }
 
 ///|
@@ -705,6 +653,7 @@ pub fn Quiver::export_base64_share_url(
   self : Quiver,
   share_base_url : String?,
   macro_url : String?,
+  macro_text? : String,
   renderer? : String,
   default_renderer~ : String = "canvas",
 ) -> String {
@@ -723,10 +672,12 @@ pub fn Quiver::export_base64_share_url(
             }
           None => ""
         }
-        let macro_part = match macro_url {
-          Some(value) =>
-            ["&macro_url=", base64_percent_encode_component(value)].join("")
-          None => ""
+        let macro_part = if macro_text is Some(text) && !text.trim().is_empty() {
+          "&macros=\{base64_percent_encode_component(text)}"
+        } else if macro_text is None && macro_url is Some(url) && !url.trim().is_empty() {
+          "&macro_url=\{base64_percent_encode_component(url)}"
+        } else {
+          ""
         }
         [base_url, "#", renderer_part, "q=", payload, macro_part].join("")
       }
@@ -1318,6 +1269,7 @@ pub fn Quiver::import_base64_share_url_result(
       {
         quiver: Quiver::import_base64_v0(payload),
         macro_url: parsed.macro_url,
+        macro_text: parsed.macro_text,
         renderer: parsed.renderer,
         embed: parsed.embed,
       }

@@ -141,6 +141,7 @@ export const CONSTANTS = {
         EPI: ["epi", "epi"],
         /// A reversed arrow head (⤚).
         MONO: ["mono"],
+        MULTIMAP: ["multimap"],
         /// A perpendicular line (↦).
         MAPS_TO: ["maps to"],
         /// A harpoon: just the upper part of the arrow head (⇀).
@@ -151,6 +152,8 @@ export const CONSTANTS = {
         HOOK_TOP: ["hook-top"],
         /// A hook (↩).
         HOOK_BOTTOM: ["hook-bottom"],
+        COIL_TOP: ["coil-top"],
+        COIL_BOTTOM: ["coil-bottom"],
         /// The corner of a square, used for pullbacks and pushouts.
         CORNER: ["corner"],
         /// The corner of a square, used for an alternate style for pullbacks and pushouts.

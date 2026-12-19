@@ -863,10 +863,8 @@ fn tikz_is_arrow_flag_token(option : String) -> Bool {
     "2tail" => true
     "tail reversed" => true
     "2tail reversed" => true
-    "hook" => true
-    "hook'" => true
-    "harpoon" => true
-    "harpoon'" => true
+    "hook" | "hook'" | "coil" | "coil'" => true
+    "harpoon" | "harpoon'" | "multimap" => true
     "shift right" => true
     "shift left" => true
     "bend left" => true
@@ -1925,8 +1923,11 @@ fn tikz_apply_arrow_flag_option(
     "2tail reversed" => options.with_level(2).with_style_tail("arrowhead")
     "hook" => options.with_style_tail("hook", side="top")
     "hook'" => options.with_style_tail("hook", side="bottom")
+    "coil" => options.with_style_tail("coil", side="top")
+    "coil'" => options.with_style_tail("coil", side="bottom")
     "harpoon" => options.with_style_head("harpoon", side="top")
     "harpoon'" => options.with_style_head("harpoon", side="bottom")
+    "multimap" => options.with_style_head("multimap")
     "shift right" => options.with_offset(1)
     "shift left" => options.with_offset(-1)
     "bend left" => options.with_curve(1)
@@ -3213,6 +3214,7 @@ fn tikz_is_share_reference_candidate(reference : String) -> Bool {
     reference.contains("&q=") ||
     reference.has_prefix("q=") ||
     reference.has_prefix("r=") ||
+    reference.has_prefix("macros=") ||
     reference.has_prefix("macro_url=") ||
     reference.has_prefix("embed")
 
@@ -3725,13 +3727,6 @@ fn tikz_validate_cell_arrow_options(cell : String) -> TikzCdImportError? {
                     )
                     .trim()
                     .to_owned()
-                  if token is ("coil" | "coil'" | "multimap") {
-                    return Some(
-                      tikz_import_error(
-                        "option", "unsupported arrow style: " + token,
-                      ),
-                    )
-                  }
                   if tikz_is_direction_token(token) {
                     has_direction = true
                   }
@@ -4294,26 +4289,44 @@ fn tikz_has_share_reference_hint(input : String) -> Bool {
 
 ///|
 fn tikz_try_import_success(
-  quiver : Quiver,
-  macro_url : String?,
-  renderer : String?,
-  embed : Bool,
+  result : Base64ShareImportResult,
 ) -> TikzCdTryImportResult {
-  { ok: true, quiver: Some(quiver), macro_url, renderer, embed, error: None, }
+  {
+    ok: true,
+    quiver: Some(result.quiver),
+    macro_url: result.macro_url,
+    macro_text: result.macro_text,
+    renderer: result.renderer,
+    embed: result.embed,
+    error: None,
+  }
 }
 
 ///|
-fn tikz_try_import_failure(
-  kind : String,
-  message : String,
-) -> TikzCdTryImportResult {
+fn tikz_try_import_minimal(input : String) -> TikzCdTryImportResult {
+  match Quiver::import_tikz_cd_minimal(input) {
+    Ok(quiver) =>
+      tikz_try_import_success({
+        quiver,
+        macro_url: None,
+        macro_text: None,
+        renderer: None,
+        embed: false,
+      })
+    Err(error) => tikz_try_import_failure(error)
+  }
+}
+
+///|
+fn tikz_try_import_failure(error : TikzCdImportError) -> TikzCdTryImportResult {
   {
     ok: false,
     quiver: None,
     macro_url: None,
+    macro_text: None,
     renderer: None,
     embed: false,
-    error: Some(tikz_import_error(kind, message)),
+    error: Some(error),
   }
 }
 
@@ -4325,74 +4338,26 @@ pub fn Quiver::try_import_tikz_cd_result(
   let looks_like_tikz = tikz_looks_like_environment(input)
   if looks_like_tikz {
     match tikz_validate_environment_and_options(input) {
-      Some(validation_error) =>
-        return {
-          ok: false,
-          quiver: None,
-          macro_url: None,
-          renderer: None,
-          embed: false,
-          error: Some(validation_error),
-        }
+      Some(validation_error) => return tikz_try_import_failure(validation_error)
       None => ()
     }
 
     if !tikz_has_share_reference_hint(input) {
-      match Quiver::import_tikz_cd_minimal(input) {
-        Ok(quiver) =>
-          return tikz_try_import_success(
-            quiver,
-            None,
-            None,
-            false,
-          )
-        Err(import_error) =>
-          return {
-            ok: false,
-            quiver: None,
-            macro_url: None,
-            renderer: None,
-            embed: false,
-            error: Some(import_error),
-          }
-      }
+      return tikz_try_import_minimal(input)
     }
 
     // Prefer wrapper import when a share reference is detected, but keep
     // handwritten diagrams robust when the wrapper marker is malformed.
     try Quiver::import_base64_share_text(input, default_renderer~) catch {
-      _ =>
-        match Quiver::import_tikz_cd_minimal(input) {
-          Ok(quiver) => tikz_try_import_success(quiver, None, None, false)
-          Err(import_error) => {
-            ok: false,
-            quiver: None,
-            macro_url: None,
-            renderer: None,
-            embed: false,
-            error: Some(import_error),
-          }
-        }
+      _ => tikz_try_import_minimal(input)
     } noraise {
-      result =>
-        tikz_try_import_success(
-          result.quiver,
-          result.macro_url,
-          result.renderer,
-          result.embed,
-        )
+      result => tikz_try_import_success(result)
     }
   } else {
     try Quiver::import_base64_share_text(input, default_renderer~) catch {
-      error => tikz_try_import_failure("share", error.to_string())
+      error => tikz_try_import_failure(tikz_import_error("share", error.to_string()))
     } noraise {
-      result =>
-        tikz_try_import_success(
-          result.quiver,
-          result.macro_url,
-          result.renderer,
-          result.embed,
-        )
+      result => tikz_try_import_success(result)
     }
   }
 }

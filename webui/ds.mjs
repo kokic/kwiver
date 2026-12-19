@@ -394,14 +394,15 @@ export class Colour extends Encodable {
 /// the fragment identifier. If a parameter is found in both the query string and the fragment
 /// identifier, the query string parameter is prioritised.
 export function url_parameters() {
-    let data = [];
-    const fragment_string = window.location.hash.replace(/^#/, "");
-    if (fragment_string !== "") {
-        data = data.concat(fragment_string.split("&").map(segment => segment.split("=")));
+    const data = new Map();
+    // Keep raw Base64 intact: URLSearchParams would decode `+` as a space.
+    for (const part of [window.location.hash, window.location.search]) {
+        for (const pair of part.slice(1).split("&")) {
+            if (!pair) continue;
+            const i = pair.indexOf("=");
+            if (i < 0) data.set(pair, undefined);
+            else data.set(pair.slice(0, i), pair.slice(i + 1));
+        }
     }
-    const query_string = window.location.href.match(/\?(.*)$/);
-    if (query_string !== null) {
-        data = data.concat(query_string[1].split("&").map(segment => segment.split("=")));
-    }
-    return new Map(data);
+    return data;
 }

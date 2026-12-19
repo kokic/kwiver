@@ -20,12 +20,24 @@ pub fn FletcherExportSettings::with_centre_diagram(
 pub struct FletcherExportOptions {
   share_base_url : String?
   macro_url : String?
+  macro_text : String?
   renderer : String?
 }
 
 ///|
+pub struct FletcherExportMetadata {
+  fletcher_incompatibilities : Array[String]
+}
+
+///|
+pub struct FletcherExportResult {
+  data : String
+  metadata : FletcherExportMetadata
+}
+
+///|
 pub fn FletcherExportOptions::default() -> FletcherExportOptions {
-  { share_base_url: None, macro_url: None, renderer: None, }
+  { share_base_url: None, macro_url: None, macro_text: None, renderer: None }
 }
 
 ///|
@@ -33,18 +45,14 @@ pub fn FletcherExportOptions::with_share_base_url(
   self : FletcherExportOptions,
   base_url : String,
 ) -> FletcherExportOptions {
-  {
-    share_base_url: Some(base_url),
-    macro_url: self.macro_url,
-    renderer: self.renderer,
-  }
+  { ..self, share_base_url: Some(base_url) }
 }
 
 ///|
 pub fn FletcherExportOptions::without_share_base_url(
   self : FletcherExportOptions,
 ) -> FletcherExportOptions {
-  { share_base_url: None, macro_url: self.macro_url, renderer: self.renderer, }
+  { ..self, share_base_url: None }
 }
 
 ///|
@@ -52,22 +60,22 @@ pub fn FletcherExportOptions::with_macro_url(
   self : FletcherExportOptions,
   macro_url : String,
 ) -> FletcherExportOptions {
-  {
-    share_base_url: self.share_base_url,
-    macro_url: Some(macro_url),
-    renderer: self.renderer,
-  }
+  { ..self, macro_url: Some(macro_url) }
 }
 
 ///|
 pub fn FletcherExportOptions::without_macro_url(
   self : FletcherExportOptions,
 ) -> FletcherExportOptions {
-  {
-    share_base_url: self.share_base_url,
-    macro_url: None,
-    renderer: self.renderer,
-  }
+  { ..self, macro_url: None }
+}
+
+///|
+pub fn FletcherExportOptions::with_macro_text(
+  self : FletcherExportOptions,
+  macro_text : String,
+) -> FletcherExportOptions {
+  { ..self, macro_text: Some(macro_text) }
 }
 
 ///|
@@ -75,22 +83,14 @@ pub fn FletcherExportOptions::with_renderer(
   self : FletcherExportOptions,
   renderer : String,
 ) -> FletcherExportOptions {
-  {
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: Some(renderer),
-  }
+  { ..self, renderer: Some(renderer) }
 }
 
 ///|
 pub fn FletcherExportOptions::without_renderer(
   self : FletcherExportOptions,
 ) -> FletcherExportOptions {
-  {
-    share_base_url: self.share_base_url,
-    macro_url: self.macro_url,
-    renderer: None,
-  }
+  { ..self, renderer: None }
 }
 
 ///|
@@ -170,9 +170,20 @@ fn fletcher_int_sign(value : Int32) -> Double {
 }
 
 ///|
-fn fletcher_arrow_marks(edge : Edge) -> (String, Array[String]) {
-  if edge.options.style.name != "arrow" {
-    return ("-", [])
+fn fletcher_arrow_marks(
+  edge : Edge,
+  incompatibilities : Set[String],
+) -> (String, Array[String]) {
+  match edge.options.style.name {
+    "arrow" => ()
+    "adjunction" => {
+      incompatibilities.insert("adjunctions")
+      return ("", [])
+    }
+    _ => {
+      incompatibilities.insert("pullbacks and pushouts")
+      return ("", [])
+    }
   }
 
   let mut marks = ""
@@ -188,6 +199,7 @@ fn fletcher_arrow_marks(edge : Edge) -> (String, Array[String]) {
         "hook'"
       }
     "arrowhead" => marks += "<"
+    "coil" => incompatibilities.insert("coil tails")
     _ => ()
   }
 
@@ -220,6 +232,7 @@ fn fletcher_arrow_marks(edge : Edge) -> (String, Array[String]) {
     "none" => ()
     "arrowhead" => marks += ">"
     "epi" => marks += ">>"
+    "multimap" => marks += "O"
     "harpoon" =>
       marks += if edge.options.style.head.side == "top" {
         "harpoon"
@@ -255,6 +268,7 @@ fn fletcher_wrap_output(
     quiver.export_base64_share_url(
       options.share_base_url,
       options.macro_url,
+      macro_text?=options.macro_text,
       renderer?=options.renderer,
     ),
     "\n#",
@@ -263,11 +277,12 @@ fn fletcher_wrap_output(
 }
 
 ///|
-pub fn Quiver::export_fletcher(
+pub fn Quiver::export_fletcher_result(
   self : Quiver,
   settings~ : FletcherExportSettings = FletcherExportSettings::default(),
   options~ : FletcherExportOptions = FletcherExportOptions::default(),
-) -> String {
+) -> FletcherExportResult {
+  let incompatibilities : Set[String] = Set([])
   let vertices : Array[Vertex] = []
   let vertices_by_id : @hashmap.HashMap[Int32, Vertex] = @hashmap.HashMap([])
   let edges : Array[Edge] = []
@@ -313,6 +328,7 @@ pub fn Quiver::export_fletcher(
 
   for edge in edges {
     if edge.cell.level > 1 {
+      incompatibilities.insert("arrows between arrows")
       break
     }
 
@@ -348,17 +364,19 @@ pub fn Quiver::export_fletcher(
           }
         }
 
-        if edge.options.offset != 0 &&
-          edge.source != edge.target &&
-          edge.options.curve == 0 {
-          args.push(
-            ["shift: ", (-edge.options.offset.to_double() / 20.0).to_string()].join(
-              "",
-            ),
-          )
+        if edge.options.shorten.source != 0 || edge.options.shorten.target != 0 {
+          incompatibilities.insert("shortened arrows")
+        }
+        if edge.options.offset != 0 {
+          if edge.source != edge.target && edge.options.curve == 0 {
+            let shift = -edge.options.offset.to_double() / 20.0
+            args.push("shift: \{shift}")
+          } else {
+            incompatibilities.insert("offset curves and loops")
+          }
         }
 
-        let (arrow_marks, arrow_args) = fletcher_arrow_marks(edge)
+        let (arrow_marks, arrow_args) = fletcher_arrow_marks(edge, incompatibilities)
         if arrow_marks != "-" {
           args.push(["\"", arrow_marks, "\""].join(""))
           for arrow_arg in arrow_args {
@@ -421,7 +439,19 @@ pub fn Quiver::export_fletcher(
     }
   }
 
-  fletcher_wrap_output(self, settings, options, lines)
+  {
+    data: fletcher_wrap_output(self, settings, options, lines),
+    metadata: { fletcher_incompatibilities: incompatibilities.to_array() },
+  }
+}
+
+///|
+pub fn Quiver::export_fletcher(
+  self : Quiver,
+  settings~ : FletcherExportSettings = FletcherExportSettings::default(),
+  options~ : FletcherExportOptions = FletcherExportOptions::default(),
+) -> String {
+  self.export_fletcher_result(settings~, options~).data
 }
 
 ///|

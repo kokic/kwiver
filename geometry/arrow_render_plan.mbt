@@ -443,22 +443,31 @@ fn arrow_render_dash_array(
 }
 
 ///|
-fn arrow_render_style_contains(styles : Array[String], target : String) -> Bool {
-  for style in styles {
-    if style == target {
-      return true
-    }
-  }
-  false
+priv enum ArrowRenderTip {
+  Harpoon(Double)
+  Hook(Double)
+  Coil(Double)
+  Standard
 }
 
 ///|
-fn arrow_render_styles_have_hook(styles : Array[String]) -> Bool {
-  if styles.is_empty() {
-    false
-  } else {
-    styles[0].has_prefix("hook")
+fn arrow_render_tip(
+  styles : Array[String],
+  width : Double,
+) -> (ArrowRenderTip, Double) {
+  for i in 0..<styles.length() {
+    let tip : ArrowRenderTip = match styles[i] {
+      "harpoon-top" => return (Harpoon(1.0), 0.0)
+      "harpoon-bottom" => return (Harpoon(-1.0), 0.0)
+      "hook-top" => Hook(-1.0)
+      "hook-bottom" => Hook(1.0)
+      "coil-top" => Coil(1.0)
+      "coil-bottom" => Coil(-1.0)
+      _ => continue
+    }
+    return (tip, if i == 0 { width } else { 0.0 })
   }
+  (Standard, 0.0)
 }
 
 ///|
@@ -467,9 +476,7 @@ fn arrow_render_head_margins(
   head_width : Double,
 ) -> (Double, Double, Double) {
   match style {
-    "epi" => (0.0, head_width, 0.0)
-    "corner" => (0.0, head_width, 0.0)
-    "corner-inverse" => (0.0, head_width, 0.0)
+    "epi" | "multimap" | "corner" | "corner-inverse" => (0.0, head_width, 0.0)
     "mono" => (0.0, head_width, head_width)
     "maps to" => (head_width / 2.0, head_width / 2.0, 0.0)
     _ => (0.0, 0.0, 0.0)
@@ -485,7 +492,7 @@ fn arrow_render_adjust_dash_padding(
   head_width : Double,
   edge_width : Double,
 ) -> Double {
-  if styles.is_empty() || styles[0] != "mono" {
+  if styles.is_empty() || !(styles[0] is ("mono" | "multimap")) {
     return 0.0
   }
 
@@ -594,6 +601,7 @@ fn arrow_render_draw_corner(
 fn arrow_render_heads(
   context : ArrowHeadRenderContext,
   styles : Array[String],
+  tip : ArrowRenderTip,
   endpoint : CurvePoint,
   is_start : Bool,
   is_mask : Bool,
@@ -617,14 +625,8 @@ fn arrow_render_heads(
     }) *
     start_sign
 
-  if arrow_render_style_contains(styles, "harpoon-top") ||
-    arrow_render_style_contains(styles, "harpoon-bottom") {
+  if tip is Harpoon(side_sign) {
     let edge_bottom = context.stroke_width + ARROW_RENDER_LINE_SPACING
-    let side_sign = if arrow_render_style_contains(styles, "harpoon-top") {
-      1.0
-    } else {
-      -1.0
-    }
     let t = arrow_render_curve_t_after_length(context.curve, arclen_to_endpoint)
     let angle = arrow_render_curve_tangent(context.curve, t)
     let point = arrow_render_curve_point(context.curve, t)
@@ -668,49 +670,36 @@ fn arrow_render_heads(
     return arrow_render_commands_to_part(commands, total_width)
   }
 
-  if arrow_render_style_contains(styles, "hook-top") ||
-    arrow_render_style_contains(styles, "hook-bottom") {
+  if tip is (Hook(side_sign) | Coil(side_sign)) {
     if is_mask {
       return arrow_render_part_none()
     }
 
     let t = arrow_render_curve_t_after_length(context.curve, arclen_to_endpoint)
-    let base_point = arrow_render_curve_point(context.curve, t)
+    let base = arrow_render_curve_point(context.curve, t).add(context.offset)
     let angle = arrow_render_curve_tangent(context.curve, t)
-    let side_sign = if arrow_render_style_contains(styles, "hook-top") {
-      -1.0
-    } else {
-      1.0
-    }
+    let width = context.head_width
+    let radius = Point::new(width, width)
+    let clockwise = if side_sign == 1.0 { end_ind } else { !end_ind }
+    let spacing = ARROW_RENDER_LINE_SPACING + ARROW_RENDER_STROKE_WIDTH
+    let outer = (context.stroke_width - ARROW_RENDER_STROKE_WIDTH) / 2.0
     let mask_adjustment = 0.5
+    let turn = Point::new(0.0, side_sign * width * 2.0).rotate(angle)
     for i in 0..<context.level {
-      let point = base_point
-        .add(context.offset)
-        .add(
-          Point::new(
-            mask_adjustment,
-            side_sign * context.stroke_width / 2.0 -
-            side_sign * ARROW_RENDER_STROKE_WIDTH / 2.0 -
-            side_sign *
-            (ARROW_RENDER_LINE_SPACING + ARROW_RENDER_STROKE_WIDTH) *
-            i.to_double(),
-          ).rotate(angle),
-        )
-      arrow_render_move_to(commands, point)
-      arrow_render_arc_by(
+      let y = side_sign * (outer - spacing * i.to_double())
+      arrow_render_move_to(
         commands,
-        Point::new(start_sign * context.head_width, context.head_width),
-        angle,
-        false,
-        if side_sign == 1.0 {
-          end_ind
-        } else {
-          !end_ind
-        },
-        Point::new(0.0, side_sign * context.head_width * 2.0).rotate(angle),
+        base.add(Point::new(mask_adjustment, y).rotate(angle)),
       )
+      arrow_render_arc_by(commands, radius, angle, false, clockwise, turn)
+      if tip is Coil(_) {
+        let bend = Point::new(width, -width * side_sign).rotate(angle)
+        let stem = -(width + ARROW_RENDER_LINE_SPACING * 2.0) * side_sign
+        arrow_render_arc_by(commands, radius, angle, false, clockwise, bend)
+        arrow_render_line_by(commands, Point::new(0.0, stem).rotate(angle))
+      }
     }
-    return arrow_render_commands_to_part(commands, total_width)
+    return arrow_render_commands_to_part(commands, 0.0)
   }
 
   let arclens_to_head : Array[Double] = []
@@ -761,6 +750,15 @@ fn arrow_render_heads(
             commands, context, point, angle, start_sign, end_ind, is_mask, is_start,
             "epi",
           )
+        "multimap" => {
+          let r = context.head_height / 2.0
+          let radius = Point::new(r, r)
+          arrow_render_move_to(commands, point.sub(Point::new(r, 0.0)))
+          for dx in [context.head_height, -context.head_height] {
+            let delta = Point::new(dx, 0.0)
+            arrow_render_arc_by(commands, radius, 0.0, true, false, delta)
+          }
+        }
         "corner" =>
           arrow_render_draw_corner(
             commands, context, point, arclen_to_head, start_sign, end_ind, false,
@@ -1209,16 +1207,8 @@ pub fn arrow_render_plan_local(
   )
   let svg_width = curve_width + padding * 2.0
   let svg_height = curve_height + padding * 2.0
-  let shorten_start = if arrow_render_styles_have_hook(tails) {
-    head_width
-  } else {
-    0.0
-  }
-  let shorten_end = if arrow_render_styles_have_hook(heads) {
-    head_width
-  } else {
-    0.0
-  }
+  let (tail_tip, shorten_start) = arrow_render_tip(tails, head_width)
+  let (head_tip, shorten_end) = arrow_render_tip(heads, head_width)
   let dash_padding_start = arrow_render_adjust_dash_padding(
     curve_data, tails, start, true, head_width, edge_width,
   )
@@ -1240,10 +1230,12 @@ pub fn arrow_render_plan_local(
     level,
     direction_angle,
   }
-  let tail = arrow_render_heads(context, tails, start, true, false)
-  let tail_mask = arrow_render_heads(context, tails, start, true, true)
-  let head = arrow_render_heads(context, heads, end, false, false)
-  let head_mask = arrow_render_heads(context, heads, end, false, true)
+  let tail = arrow_render_heads(context, tails, tail_tip, start, true, false)
+  let tail_mask = arrow_render_heads(
+    context, tails, tail_tip, start, true, true,
+  )
+  let head = arrow_render_heads(context, heads, head_tip, end, false, false)
+  let head_mask = arrow_render_heads(context, heads, head_tip, end, false, true)
   let decoration = arrow_render_body_decoration(
     curve_data, start, end, shorten_tail, shorten_head, head_height, offset, body_style,
   )

@@ -12,6 +12,8 @@
     --ui-orange: hsl(30, 100%, 50%); /* Highlight orange. */
 
     --ui-background: transparent;
+    --ui-canvas: white;
+    --ui-grid: hsl(0 0% 80%);
     --ui-border: hsla(0, 0%, 100%, 0.2);
     --ui-hover: hsla(0, 0%, 100%, 0.1);
     --ui-active: hsla(0, 0%, 100%, 0.2);
@@ -21,10 +23,18 @@
     --ui-warning: hsl(50, 100%, 70%);
 
     /* Cell states. */
+    --cell-colour: black;
     --cell-hover: hsla(0, 0%, 0%, 0.1);
     --cell-selected: hsla(0, 0%, 0%, 0.2);
-    --cell-source: hsla(0, 0%, 0%, 0.2);
-    --cell-target: hsla(0, 0%, 0%, 0.2);
+}
+
+.dark-theme {
+    --ui-canvas: hsl(250 20% 10%);
+    --ui-grid: hsl(250 20% 25%);
+
+    --cell-colour: hsl(250 20% 95%);
+    --cell-hover: hsl(250 30% 60% / 0.25);
+    --cell-selected: hsl(250 30% 60% / 0.5);
 }
 
 body {
@@ -33,7 +43,7 @@ body {
     margin: 0;
     overflow: hidden;
 
-    background: white;
+    background: var(--ui-canvas);
 
     font-family: Arial, sans-serif;
 
@@ -127,6 +137,10 @@ a > .logo {
     opacity: 0.8;
 }
 
+.dark-theme a > .logo {
+    filter: invert(1);
+}
+
 a > .logo:hover {
     opacity: 1;
 }
@@ -144,6 +158,10 @@ a > .logo:hover {
     color: var(--ui-black);
 
     pointer-events: none;
+}
+
+.dark-theme .version {
+    color: var(--ui-white);
 }
 
 .tooltip {
@@ -171,7 +189,7 @@ kbd {
     white-space: pre;
 }
 
-.tooltip kbd, .pane kbd, .port kbd {
+.tooltip kbd, .pane kbd, .port kbd, .pane textarea {
     padding: 1px 6px;
 
     border-radius: 4px;
@@ -265,6 +283,8 @@ kbd {
     position: fixed;
     pointer-events: none;
     z-index: -100;
+
+    color: var(--ui-grid);
 }
 
 .grid.hidden {
@@ -284,8 +304,16 @@ kbd {
     color: hsla(0, 0%, 0%, 0.4);
 }
 
+.dark-theme .focus-point {
+    color: hsl(250 20% 60%);
+}
+
 .focus-point.revealed {
     background: hsla(0, 0%, 0%, 0.1);
+}
+
+.dark-theme .focus-point.revealed {
+    background: hsl(250 20% 20%);
 }
 
 .focus-point.focused {
@@ -417,15 +445,7 @@ being. */
     background: var(--cell-hover);
 }
 
-.vertex.source .content {
-    background: var(--cell-source);
-}
-
-.vertex.target .content {
-    background: var(--cell-target);
-}
-
-.vertex.selected .content {
+.vertex.source .content, .vertex.target .content, .vertex.selected .content {
     background: var(--cell-selected);
 }
 
@@ -439,6 +459,8 @@ being. */
     font-family: inherit;
     font-size: 26px;
     white-space: nowrap;
+    color: var(--cell-colour);
+    fill: currentColor;
 
     pointer-events: none;
     user-select: none;
@@ -640,6 +662,7 @@ label.inline {
 }
 
 .panel input[type="text"],
+.pane input[type="text"],
 .port .options input[type="number"] {
     padding: 2px 4px;
 
@@ -654,16 +677,19 @@ label.inline {
 }
 
 .panel input[type="text"]::placeholder,
+.pane input[type="text"]::placeholder,
 .port .options input[type="number"]::placeholder {
     color: hsla(0, 0%, 100%, 0.4);
 }
 
 .panel input[type="text"]:hover:not(:disabled):not(:focus),
+.pane input[type="text"]:hover:not(:disabled):not(:focus),
 .port .options input[type="number"]:hover:not(:disabled):not(:focus) {
     background: var(--ui-hover);
 }
 
 .panel input[type="text"]:focus,
+.pane input[type="text"]:focus,
 .port .options input[type="number"]:focus {
     background: var(--ui-focus);
     border-color: var(--ui-focus);
@@ -672,6 +698,7 @@ label.inline {
 }
 
 .panel input[type="text"]:focus::placeholder,
+.pane input[type="text"]:focus::placeholder,
 .port .options input[type="number"]:focus::placeholder {
     color: hsla(0, 0%, 0%, 0.4);
 }
@@ -926,7 +953,7 @@ div.slider {
     border-color: var(--ui-blue);
 }
 
-.panel button, .pane button, .port button, .panel select, .port select {
+.panel button, .pane button, .port button, select {
     position: relative;
     display: block;
     width: 100%; height: 30px;
@@ -942,7 +969,7 @@ div.slider {
     text-align: center;
 }
 
-.global select, .port select {
+select {
     appearance: none;
     display: inline-block;
     width: auto;
@@ -961,7 +988,7 @@ div.slider {
     width: 56px;
 }
 
-.global button + label, .global select + label {
+.global button + label, select + label {
     margin-left: 12px;
 }
 
@@ -1100,43 +1127,6 @@ user has already pressed semicolon, placing us in command mode. */
 /* When cells are queued, we can press Tab to select them. */
 .ui:not(.command).show-queue .cell kbd.queue.hint::before {
     content: "⇥";
-}
-
-.indicator-container {
-    display: inline-block;
-    margin-left: 12px;
-}
-
-.panel .success-indicator {
-    display: inline-block;
-    vertical-align: middle;
-    margin-left: 8px;
-    width: 18px; height: 18px;
-
-    background: hsl(0, 0%, 36%);
-    border-radius: 100%;
-
-    color: hsl(0, 0%, 16%);
-    text-align: center;
-    line-height: 18px;
-
-    transform: scale(0);
-
-    transition: transform 0.2s;
-}
-
-.panel .success-indicator.unknown,
-.panel .success-indicator.success,
-.panel .success-indicator.failure {
-    transform: scale(1);
-}
-
-.panel .success-indicator.success::before {
-    content: "✓";
-}
-
-.panel .success-indicator.failure::before {
-    content: "✕";
 }
 
 /* The colour picker */
@@ -1327,6 +1317,10 @@ user has already pressed semicolon, placing us in command mode. */
 
 .toolbar .action.dropdown > .shortcut:empty::before {
     content: "▾";
+}
+
+.toolbar .action .name s {
+    text-decoration-thickness: 2px;
 }
 
 .toolbar .action .subtoolbar {
@@ -1725,6 +1719,7 @@ button.flash {
 .port .options {
     margin-bottom: 8pt;
     padding: 6pt 4pt;
+    line-height: 18pt;
 
     background: var(--ui-black);
     border-radius: 2px;
@@ -1772,6 +1767,10 @@ button.flash {
     vertical-align: middle;
 }
 
+.port .options select {
+    margin-left: 8pt;
+}
+
 /* Disable the up/down buttons for `type="number"` inputs. */
 input::-webkit-outer-spin-button,
 input::-webkit-inner-spin-button {
@@ -1812,7 +1811,7 @@ label input[type="checkbox"]:checked::before {
     color: var(--ui-black);
 }
 
-.port .code, .port div[contenteditable] {
+.port .code, .port div[contenteditable], .pane textarea {
     font: 16px monospace;
     color: var(--ui-white);
 
@@ -1822,17 +1821,24 @@ label input[type="checkbox"]:checked::before {
     -moz-tab-size: 4;
 }
 
-.port div[contenteditable] {
+.port div[contenteditable], .pane textarea {
     width: 100%;
-    height: 252pt;
     resize: none;
     padding: 6pt 8pt;
-    overflow-y: auto;
 
     background: hsla(0, 0%, 0%, 0.2);
 
     border: none;
     outline: none;
+}
+
+.port div[contenteditable] {
+    height: 252pt;
+    overflow-y: auto;
+}
+
+.pane textarea {
+    height: 180pt;
 }
 
 /* We pad empty fragments so that we can see their highlight. */
@@ -1870,6 +1876,10 @@ label input[type="checkbox"]:checked::before {
 
 /* Arrows */
 
+.arrow {
+    color: var(--cell-colour);
+}
+
 .arrow > svg {
     position: absolute;
     left: 0;
@@ -1890,6 +1900,20 @@ label input[type="checkbox"]:checked::before {
     z-index: 4;
 }
 
+/* Apply opacity to the group so the rounded ends do not darken where they overlap. */
+.dark-theme .arrow > svg:first-child {
+    color: hsl(250 30% 60%);
+    opacity: 0.5 !important;
+}
+
+.dark-theme path.arrow-background {
+    stroke: currentColor;
+}
+
+.dark-theme circle.arrow-background {
+    fill: currentColor;
+}
+
 .arrow:not(.reconnecting) > svg:first-child > .arrow-background {
     pointer-events: stroke;
 }
@@ -1904,6 +1928,10 @@ label input[type="checkbox"]:checked::before {
     opacity: 0.1 !important;
 }
 
+.dark-theme .arrow:not(.target):not(.selected) > svg:first-child:hover {
+    opacity: 0.25 !important;
+}
+
 .arrow-endpoint {
     display: none;
 }
@@ -1916,7 +1944,7 @@ label input[type="checkbox"]:checked::before {
     position: absolute;
     z-index: 3;
 
-    background: white;
+    background: var(--ui-canvas);
 }
 
 .arrow-endpoint:hover {
