@@ -51,11 +51,12 @@
     <noscript>JavaScript must be enabled to use quiver.</noscript>
     <script type="module">
         import { url_parameters } from "./ds.mjs";
+        import { kwiver_bridge_ready } from "./kwiver_bridge.mjs";
         import { cancel, DOM, pointer_event } from "./dom.mjs";
 
         // If we are loading a diagram, display a loading screen to prevent a flash of empty canvas.
         // We do this in a `<script>` tag here to make sure that it loads immediately.
-        const query_data = url_parameters();
+        const query_data = await kwiver_bridge_ready(2000) ? url_parameters() : new Map();
 
         // If we're running in embedded view, update the logo so that clicking it opens the
         // the current diagram in the app.

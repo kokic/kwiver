@@ -133,23 +133,14 @@ priv enum ArrowCurveModelData {
 }
 
 ///|
-fn ArrowCurveModel::arc_for_chord(
-  self : ArrowCurveModel,
-  chord : Double,
-  loop_radius : Double,
-) -> Arc {
-  self.arc_for_chord_at_angle(chord, loop_radius, 0.0)
-}
-
-///|
-fn ArrowCurveModel::arc_for_chord_at_angle(
-  self : ArrowCurveModel,
+fn ArrowCurveModelConfig::arc_for_chord(
+  self : ArrowCurveModelConfig,
   chord : Double,
   loop_radius : Double,
   angle : Double,
 ) -> Arc {
-  let outer_dis = self.config.arc_outer_dis
-  let inner_dis = self.config.arc_inner_dis
+  let outer_dis = self.arc_outer_dis
+  let inner_dis = self.arc_inner_dis
   let semicircle_radius = inner_dis / 2.0
   let boundary_dis = outer_dis - inner_dis
   // Short chords behave like loop-style arcs; long chords gradually flatten
@@ -190,7 +181,9 @@ fn ArrowCurveModel::curve_data(self : ArrowCurveModel) -> ArrowCurveModelData {
           ),
         )
       } else {
-        ArrowCurveModelData::Arc(self.arc_for_chord(chord, loop_radius))
+        ArrowCurveModelData::Arc(
+          self.config.arc_for_chord(chord, loop_radius, 0.0),
+        )
       }
     }
   }
@@ -296,8 +289,8 @@ fn ArrowCurveModel::display_intersections_with_rounded_rectangle(
           rect, permit_containment,
         )
       } else {
-        self
-        .arc_for_chord_at_angle(chord, loop_radius, angle)
+        self.config
+        .arc_for_chord(chord, loop_radius, angle)
         .intersections_with_rounded_rectangle(rect, permit_containment)
       }
     }

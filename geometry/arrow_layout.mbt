@@ -315,7 +315,22 @@ pub fn ArrowLayout::label_position_local(
   label_height : Double,
   edge_width~ : Double = 1.5,
 ) -> Point {
-  let endpoints = self.clipped_endpoints()
+  self.label_for_endpoints(
+    self.clipped_endpoints(),
+    label_width,
+    label_height,
+    edge_width,
+  )
+}
+
+///|
+pub fn ArrowLayout::label_for_endpoints(
+  self : ArrowLayout,
+  endpoints : ArrowLayoutEndpoints,
+  label_width : Double,
+  label_height : Double,
+  edge_width : Double,
+) -> Point {
   let ratio = self.options.label_position.to_double() / 100.0
   let t = endpoints.start.t + (endpoints.end.t - endpoints.start.t) * ratio
   let centre = self.curve_model.local_point(t)

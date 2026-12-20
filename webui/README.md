@@ -16,22 +16,3 @@ Build it with `moon build --release --target-dir webui/_build`.
 - bridge calls use `ffi_runtime_session_dispatch_command_json` as the command entrypoint.
 
 Do not treat the current JS graph ownership as final architecture. New work should reduce JS graph-state responsibility, not expand it.
-
-## Smoke Check
-
-Run full local regression (MoonBit + JS smoke):
-
-```sh
-node scripts/local_regression.mjs
-```
-
-Run smoke-only mode (skip `moon test -v`):
-
-```sh
-node scripts/local_regression.mjs --smoke-only
-```
-
-The full run syncs `tests/parser_corpus_manifest.json` and its TeX fixtures into the MoonBit parser tests, which exercise the full corpus once.
-
-The smoke suite checks protocol enforcement, malformed bridge responses, and representative command paths against the compiled runtime, including successful and rejected TikZ imports.
-These checks do not mean the browser graph migration is complete; they only guard the current bridge/runtime boundary while JS graph ownership is still being removed.

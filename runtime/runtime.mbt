@@ -1907,8 +1907,18 @@ pub fn BrowserRuntime::dispatch_json(
   let mut error : String? = None
 
   match action {
-    "add_vertex_json" => result = @json.parse(self.add_vertex_json(input_json))
-    "add_edge_json" => result = @json.parse(self.add_edge_json(input_json))
+    "add_vertex_json" | "add_edge_json" => {
+      // Interactive creation commits selection separately, after registering the views.
+      let previous = self.selected_ids
+      result = @json.parse(if action == "add_vertex_json" {
+        self.add_vertex_json(input_json)
+      } else {
+        self.add_edge_json(input_json)
+      })
+      if root.get("input") is Some({ "preserve_selection": true, .. }) {
+        self.selected_ids = previous
+      }
+    }
     "switch_renderer" =>
       match root.get("input") {
         Some({ "from": String(from), "to": String(to), .. }) =>

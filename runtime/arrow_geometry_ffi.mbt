@@ -157,8 +157,23 @@ pub fn ffi_runtime_arrow_find_endpoints_local(
     render_source, render_target, options,
   )
   let layout = @geometry.ArrowLayout::new(source, target, curve_model, options)
-  let endpoints = layout.clipped_endpoints()
+  runtime_local_endpoints(
+    layout.clipped_endpoints(),
+    render_source,
+    render_angle,
+    source_is_endpoint,
+    target_is_endpoint,
+  )
+}
 
+///|
+fn runtime_local_endpoints(
+  endpoints : @geometry.ArrowLayoutEndpoints,
+  render_source : @engine.Point,
+  render_angle : Double,
+  source_is_endpoint : Bool,
+  target_is_endpoint : Bool,
+) -> BrowserDemoArrowEndpointsResult {
   let start = runtime_arrow_local_curve_point(
     endpoints.start,
     render_source,
@@ -287,29 +302,67 @@ pub fn ffi_runtime_arrow_render_plan_local(
     render_source, render_target, options,
   )
   let layout = @geometry.ArrowLayout::new(source, target, curve_model, options)
-  let endpoints = layout.clipped_endpoints()
-  let ok = (source_is_endpoint || endpoints.start.t > @engine.EPSILON) &&
-    (target_is_endpoint || endpoints.end.t < 1.0 - @engine.EPSILON) &&
-    endpoints.end.t >= endpoints.start.t
-  if !ok {
-    return @geometry.arrow_render_plan_invalid()
-  }
-
-  let local_start = runtime_arrow_local_curve_point(
-    endpoints.start,
+  let clipped = runtime_local_endpoints(
+    layout.clipped_endpoints(),
     render_source,
     render_angle,
+    source_is_endpoint,
+    target_is_endpoint,
   )
-  let local_end = runtime_arrow_local_curve_point(
-    endpoints.end,
-    render_source,
-    render_angle,
-  )
-
-  @geometry.arrow_render_plan_local(
+  runtime_arrow_plan(
+    clipped,
     shape_is_arc,
     is_loop,
     render_target.sub(render_source).length(),
+    render_angle,
+    display_curve,
+    display_loop_angle,
+    level,
+    stroke_width,
+    edge_width,
+    head_width,
+    head_height,
+    shift_distance,
+    shorten_tail,
+    shorten_head,
+    body_style,
+    dash_style,
+    tails_csv,
+    heads_csv,
+  )
+}
+
+///|
+fn runtime_arrow_plan(
+  clipped : BrowserDemoArrowEndpointsResult,
+  shape_is_arc : Bool,
+  is_loop : Bool,
+  length : Double,
+  render_angle : Double,
+  display_curve : Double,
+  display_loop_angle : Double,
+  level : Int32,
+  stroke_width : Double,
+  edge_width : Double,
+  head_width : Double,
+  head_height : Double,
+  shift_distance : Double,
+  shorten_tail : Double,
+  shorten_head : Double,
+  body_style : String,
+  dash_style : String,
+  tails_csv : String,
+  heads_csv : String,
+) -> @geometry.ArrowRenderPlan {
+  if !clipped.ok {
+    return @geometry.arrow_render_plan_invalid()
+  }
+  let local_start = clipped.start
+  let local_end = clipped.end
+  @geometry.arrow_render_plan_local(
+    shape_is_arc,
+    is_loop,
+    length,
     display_curve,
     display_loop_angle,
     runtime_curve_point(
@@ -332,5 +385,141 @@ pub fn ffi_runtime_arrow_render_plan_local(
     render_angle,
     runtime_arrow_style_tokens(tails_csv),
     runtime_arrow_style_tokens(heads_csv),
+  )
+}
+
+///|
+#export_name("ffi_runtime_arrow_frame")
+pub fn ffi_runtime_arrow_frame(
+  source_x : Double,
+  source_y : Double,
+  target_x : Double,
+  target_y : Double,
+  is_arc : Bool,
+  is_loop : Bool,
+  curve : Double,
+  angle : Double,
+) -> @geometry.ArrowFrame {
+  @geometry.ArrowFrame::new(
+    runtime_point(source_x, source_y),
+    runtime_point(target_x, target_y),
+    is_arc,
+    is_loop,
+    curve,
+    angle,
+  )
+}
+
+///|
+#export_name("ffi_runtime_arrow_scene")
+pub fn ffi_runtime_arrow_scene(
+  source_is_endpoint : Bool,
+  source_origin_x : Double,
+  source_origin_y : Double,
+  source_width : Double,
+  source_height : Double,
+  source_radius : Double,
+  target_is_endpoint : Bool,
+  target_origin_x : Double,
+  target_origin_y : Double,
+  target_width : Double,
+  target_height : Double,
+  target_radius : Double,
+  shape_is_arc : Bool,
+  is_loop : Bool,
+  geometry_curve : Int32,
+  geometry_radius : Int32,
+  geometry_angle : Int32,
+  geometry_offset : Int32,
+  display_is_arc : Bool,
+  display_curve : Double,
+  display_loop_angle : Double,
+  level : Int32,
+  shift_distance : Double,
+  shorten_tail : Double,
+  shorten_head : Double,
+  body_style : String,
+  dash_style : String,
+  tails_csv : String,
+  heads_csv : String,
+  has_label : Bool,
+  label_alignment : String,
+  label_position : Int32,
+  label_width : Double,
+  label_height : Double,
+) -> @geometry.ArrowScene {
+  let source = runtime_arrow_shape(
+    source_is_endpoint, source_origin_x, source_origin_y, source_width, source_height,
+    source_radius,
+  )
+  let target = runtime_arrow_shape(
+    target_is_endpoint, target_origin_x, target_origin_y, target_width, target_height,
+    target_radius,
+  )
+  let frame = @geometry.ArrowFrame::new(
+    source.origin(),
+    target.origin(),
+    display_is_arc,
+    is_loop,
+    display_curve,
+    display_loop_angle,
+  )
+  let options = runtime_arrow_options_with_label(
+    shape_is_arc, geometry_curve, geometry_radius, geometry_angle, geometry_offset,
+    label_alignment, label_position,
+  )
+  let model = @geometry.ArrowCurveModel::new(
+    frame.source,
+    frame.target,
+    options,
+  )
+  let layout = @geometry.ArrowLayout::new(source, target, model, options)
+  let endpoints = layout.clipped_endpoints()
+  let clipped = runtime_local_endpoints(
+    endpoints,
+    frame.source,
+    frame.angle,
+    source_is_endpoint,
+    target_is_endpoint,
+  )
+  let dims = @geometry.ArrowDimensions::new(level, body_style)
+  let plan = runtime_arrow_plan(
+    clipped,
+    shape_is_arc,
+    is_loop,
+    frame.length,
+    frame.angle,
+    display_curve,
+    display_loop_angle,
+    level,
+    dims.stroke_width,
+    dims.edge_width,
+    dims.head_width,
+    dims.head_height,
+    shift_distance,
+    shorten_tail,
+    shorten_head,
+    body_style,
+    dash_style,
+    tails_csv,
+    heads_csv,
+  )
+  let label = if has_label && plan.edge_valid {
+    layout.label_for_endpoints(
+      endpoints,
+      label_width,
+      label_height,
+      dims.edge_width,
+    )
+  } else {
+    @engine.Point::zero()
+  }
+  @geometry.ArrowScene::new(
+    plan,
+    dims,
+    frame.source,
+    label,
+    label_width,
+    label_height,
   )
 }

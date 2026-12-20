@@ -555,7 +555,7 @@ fn tikz_colour_latex(
   for name in colour_names {
     match definitions.colours.get(name) {
       Some(defined_colour) =>
-        if tikz_colour_eq(defined_colour, colour) {
+        if defined_colour.same_as(colour) {
           return tikz_wrap_colour_name(name, parenthesise)
         }
       None => ()
@@ -581,12 +581,6 @@ fn tikz_coloured_text(
 }
 
 ///|
-fn tikz_colour_eq(a : Colour, b : Colour) -> Bool {
-  let exact = a.h == b.h && a.s == b.s && a.l == b.l && a.a == b.a
-  exact || (a.l == 0 && b.l == 0) || (a.l == 100 && b.l == 100)
-}
-
-///|
 fn tikz_edge_is_empty(edge : Edge) -> Bool {
   let is_arrow = edge.options.style.name == "arrow"
   let no_head = edge.options.style.head.name == "none"
@@ -597,7 +591,7 @@ fn tikz_edge_is_empty(edge : Edge) -> Bool {
 
 ///|
 fn tikz_shared_colour(edge : Edge) -> Bool {
-  tikz_colour_eq(edge.options.colour, edge.cell.label_colour) &&
+  edge.options.colour.same_as(edge.cell.label_colour) &&
   edge.cell.label_colour.is_not_black()
 }
 

@@ -7,7 +7,9 @@ import {
 import { cancel, DOM, delay, pointer_event } from "./dom.mjs";
 import { Colour, Dimensions, Enum, Offset, Point, Position, clamp, deg_to_rad, mod, rad_to_deg, url_parameters } from "./ds.mjs";
 import { Quiver, QuiverImportExport } from "./quiver.mjs";
-import { ConnectPreview } from "./ui_connect_preview.mjs";
+import { ConnectPreview, connectionPreview, validConnection } from "./ui_connect_preview.mjs";
+import { GridMethods } from "./ui_grid.mjs";
+import { History } from "./ui_history.mjs";
 import { QUIVER_PACKAGE_VERSIONS, Settings } from "./ui_settings.mjs";
 import { ViewRegistry } from "./ui_view_registry.mjs";
 import {
@@ -15,6 +17,7 @@ import {
     kwiver_bridge_unavailable_error,
 } from "./bridge_startup.mjs";
 import {
+    runtimeFunction, runtimeSession, kwiver_bridge_cells_by_id,
     kwiver_bridge_cell_records_for_ids,
     kwiver_bridge_import_payload_json,
     kwiver_bridge_label_size,
@@ -29,23 +32,10 @@ import {
     kwiver_bridge_export_selection,
     kwiver_bridge_add_vertex_json,
     kwiver_bridge_add_edge_json,
-    kwiver_bridge_flip_edge_json,
-    kwiver_bridge_flip_edge_labels_json,
-    kwiver_bridge_move_vertex_json,
-    kwiver_bridge_patch_edge_options_json,
     kwiver_bridge_paste_selection_json,
     kwiver_bridge_reconnect_edge_json,
-    kwiver_bridge_remove_json,
     kwiver_bridge_flush_json,
-    kwiver_bridge_reverse_edge_json,
     kwiver_bridge_selection_panel_state,
-    kwiver_bridge_set_edge_curve_json,
-    kwiver_bridge_set_edge_label_alignment_json,
-    kwiver_bridge_set_edge_label_position_json,
-    kwiver_bridge_set_edge_offset_json,
-    kwiver_bridge_set_label_colour_json,
-    kwiver_bridge_set_label_json,
-    kwiver_bridge_set_selection,
     kwiver_bridge_selection_summary,
     kwiver_bridge_selection_toolbar_state,
     kwiver_bridge_snapshot,
@@ -65,12 +55,6 @@ Object.assign(CONSTANTS, {
     /// How much (horizontal and vertical) space (in pixels) in the SVG to give around the arrow
     /// (to account for artefacts around the drawing).
     SVG_PADDING: 6,
-    /// How much space (in pixels) to leave between adjacent parallel arrows.
-    EDGE_OFFSET_DISTANCE: 8,
-    /// How many pixels each unit of curve height corresponds to.
-    CURVE_HEIGHT: 24,
-    /// How many pixels each unit of loop radius corresponds to.
-    LOOP_HEIGHT: 16,
     /// How much padding to try to keep around the focus point when moving it via the keyboard
     /// (in pixels).
     VIEW_PADDING: 128,
@@ -170,22 +154,6 @@ UIMode.Connect = class extends UIMode {
         }
     }
 
-    static committed_cell_level(ui, cell, runtime_by_id = null) {
-        if (cell?.is_vertex?.() || cell?.is_edge?.()) {
-            const runtime_level = ui.kwiver_runtime_cell_level(cell, runtime_by_id);
-            return Number.isInteger(runtime_level) ? runtime_level : null;
-        }
-        const level = Number(cell?.level);
-        return Number.isInteger(level) ? level : null;
-    }
-
-    static committed_edge_is_loop(ui, edge, runtime_by_id = null) {
-        if (!edge?.is_edge?.()) {
-            return false;
-        }
-        return ui.kwiver_runtime_edge_is_loop(edge, runtime_by_id) === true;
-    }
-
     static selected_label_alignment(ui) {
         const selected_alignment
             = ui.panel.element.query_selector('input[name="label_alignment"]:checked');
@@ -217,7 +185,6 @@ UIMode.Connect = class extends UIMode {
     update(ui, offset) {
         // If we're creating a new edge...
         if (this.reconnect === null) {
-            const runtime_by_id = ui.kwiver_runtime_cells_by_id();
             // We're drawing the edge again from scratch, so we need to remove all existing
             // elements.
             const svg = this.overlay.query_selector("svg");
@@ -231,22 +198,9 @@ UIMode.Connect = class extends UIMode {
 
             this.arrow.source = this.source.shape;
             this.arrow.target = target.shape;
-            const source_level = UIMode.Connect.committed_cell_level(
-                ui,
-                this.source,
-                runtime_by_id,
-            ) ?? 0;
-            const target_level = UIMode.Connect.committed_cell_level(
-                ui,
-                target,
-                runtime_by_id,
-            ) ?? 0;
-            const level = Math.max(source_level, target_level) + 1;
             const distance = this.arrow.target.origin.sub(this.arrow.source.origin).length();
-            // We only permit loops on vertices, not edges.
-            if (level === 1 && distance >= CONSTANTS.ARC.OUTER_DIS) {
-                this.loop = true;
-            }
+            const preview = connectionPreview(ui, this, distance >= CONSTANTS.ARC.OUTER_DIS);
+            this.loop = preview.loop;
 
             this.arrow.style = UI.arrow_style_for_options(
                 this.arrow,
@@ -254,9 +208,8 @@ UIMode.Connect = class extends UIMode {
                     {},
                     UIMode.Connect.suggested_edge_options(ui, this.source, target),
                     {
-                    level,
-                    shape: this.loop && (this.target === null || this.source === this.target)
-                        ? "arc" : "bezier",
+                        level: preview.level,
+                        shape: preview.shape,
                     },
                 )),
             );
@@ -264,18 +217,7 @@ UIMode.Connect = class extends UIMode {
             this.arrow.redraw();
         } else {
             // We're reconnecting an existing edge.
-            const runtime_by_id = ui.kwiver_runtime_cells_by_id();
-            const reconnect_is_loop = UIMode.Connect.committed_edge_is_loop(
-                ui,
-                this.reconnect.edge,
-                runtime_by_id,
-            );
-
-            // Note that we currently do not permit existing edges to be converted into loops,
-            // simply because the desired behaviour is subtle (e.g. we don't want edges with
-            // dependencies to be converted, and we'd have to interpolate curves into loops, etc.).
-            // Thus, the only time `this.loop` will be true is if we're reconnecting an existing
-            // loop. We can convert loops into non-loops.
+            this.loop = connectionPreview(ui, this).loop;
             const preview_source = this.reconnect.end === "source" ? this.target : this.source;
             const preview_target = this.reconnect.end === "target" ? this.target : this.source;
             const render_preview = () => {
@@ -291,7 +233,6 @@ UIMode.Connect = class extends UIMode {
             };
 
             if (preview_source !== null && preview_target !== null) {
-                this.loop = reconnect_is_loop && preview_source === preview_target;
                 ui.connect_preview.with_temporary_reconnect(
                     this.reconnect.edge,
                     preview_source,
@@ -299,71 +240,12 @@ UIMode.Connect = class extends UIMode {
                     render_preview,
                 );
             } else {
-                this.loop = reconnect_is_loop;
                 render_preview();
             }
         }
     }
 
-    /// Returns whether the `source` is compatible with the specified `target`.
-    /// This first checks that the source is valid at all.
-    static valid_connection(ui, source, target, reconnect = null) {
-        // To allow `valid_connection` to be used to simply check whether the source is valid,
-        // we ignore source--target compatibility if `target` is null.
-        // We allow cells to be connected even if they do not have the same level. This is
-        // because it's often useful when drawing diagrams, even if it may not always be
-        // semantically valid.
-        const runtime_by_id = ui.kwiver_runtime_cells_by_id();
-        const source_level = this.committed_cell_level(ui, source, runtime_by_id) ?? 0;
-        const target_level = target === null
-            ? 0
-            : this.committed_cell_level(ui, target, runtime_by_id) ?? 0;
-
-        if (source === target) {
-            // We currently only permit loops on nodes.
-            return source_level === 0;
-        }
-        if (
-            this.committed_edge_is_loop(ui, source, runtime_by_id)
-            || (target !== null && this.committed_edge_is_loop(ui, target, runtime_by_id))
-        ) {
-            // We do not permit loops to be connected to anything else.
-            return false;
-        }
-        const source_target_level = Math.max(source_level, target_level);
-        if (source_target_level + 1 > CONSTANTS.MAXIMUM_CELL_LEVEL) {
-            return false;
-        }
-
-        if (reconnect === null) {
-            // If there are no edges depending on this one, then there are no other obstructions to
-            // being connectable.
-            return true;
-        } else {
-            if (target === reconnect.edge) {
-                // We obviously can't connect an edge to itself.
-                return false;
-            }
-
-            return ui.connect_preview.with_temporary_reconnect(
-                reconnect.edge,
-                source,
-                target,
-                () => {
-                    for (const cell of ui.connect_preview.transitive_dependencies([reconnect.edge], true)) {
-                        if (target === cell) {
-                            // We shouldn't be able to connect to an edge that's connected to this one.
-                            return false;
-                        }
-                        if (ui.connect_preview.level_of(cell) > CONSTANTS.MAXIMUM_CELL_LEVEL) {
-                            return false;
-                        }
-                    }
-                    return true;
-                },
-            );
-        }
-    }
+    static valid_connection = validConnection;
 
     /// Creates a new edge.
     static create_edge(ui, source, target) {
@@ -619,8 +501,9 @@ UIMode.Embedded = class extends UIMode {
 }
 
 /// The object responsible for controlling all aspects of the user interface.
-class UI {
+class UI extends GridMethods {
     constructor(element) {
+        super();
         // Runtime import/export shell.
         this.bridge_quiver = new Quiver();
 
@@ -631,18 +514,6 @@ class UI {
 
         // The UI mode (e.g. whether cells are being rearranged, or connected, etc.).
         this.mode = null;
-
-        // The width and height of each grid cell. Defaults to `default_cell_size`.
-        this.cell_width = new Map();
-        this.cell_height = new Map();
-        // The default (minimum) size of each column and row, if a width or height has not been
-        // specified.
-        this.default_cell_size = 128;
-        // The constraints on the width and height of each cell: we use the maximum constraint for
-        // final width/height. We store these separately from `cell_width` and `cell_height` to
-        // avoid recomputing the sizes every time, as we access them frequently.
-        this.cell_width_constraints = new Map();
-        this.cell_height_constraints = new Map();
 
         // All currently selected cells;
         this.selection = new Set();
@@ -760,35 +631,8 @@ class UI {
         };
     }
 
-    static kwiver_colour_from_runtime(runtime_colour) {
-        if (!runtime_colour || typeof runtime_colour !== "object") {
-            return null;
-        }
-        const h = Number(runtime_colour.h);
-        const s = Number(runtime_colour.s);
-        const l = Number(runtime_colour.l);
-        const a = Number(runtime_colour.a);
-        if (
-            !Number.isFinite(h)
-            || !Number.isFinite(s)
-            || !Number.isFinite(l)
-            || !Number.isFinite(a)
-        ) {
-            return null;
-        }
-        return new Colour(Math.round(h), Math.round(s), Math.round(l), a);
-    }
-
-    static kwiver_colour_equals(runtime_colour, js_colour) {
-        const components = UI.kwiver_colour_components(js_colour);
-        if (!runtime_colour || components === null) {
-            return false;
-        }
-        const epsilon = 1e-6;
-        return Number(runtime_colour.h) === components.h
-            && Number(runtime_colour.s) === components.s
-            && Number(runtime_colour.l) === components.l
-            && Math.abs(Number(runtime_colour.a) - components.a) <= epsilon;
+    static kwiver_colour_from_runtime(colour) {
+        return colour == null ? null : new Colour(colour.h, colour.s, colour.l, colour.a);
     }
 
     static kwiver_js_colours_equal(left, right) {
@@ -808,105 +652,10 @@ class UI {
         return typeof side === "string" ? side : "";
     }
 
-    static kwiver_style_endpoint_from_runtime(runtime_endpoint) {
-        if (!runtime_endpoint || typeof runtime_endpoint !== "object") {
-            return null;
-        }
-        const name = typeof runtime_endpoint.name === "string"
-            ? runtime_endpoint.name
+    static kwiver_style_endpoint_from_runtime(endpoint) {
+        return typeof endpoint?.name === "string"
+            ? { name: endpoint.name, side: UI.kwiver_edge_style_side(endpoint.side) }
             : null;
-        if (name === null) {
-            return null;
-        }
-        const side = typeof runtime_endpoint.side === "string"
-            ? runtime_endpoint.side
-            : "";
-        return { name, side };
-    }
-
-    static kwiver_style_from_runtime(runtime_style) {
-        if (!runtime_style || typeof runtime_style !== "object") {
-            return null;
-        }
-        const name = typeof runtime_style.name === "string"
-            ? runtime_style.name
-            : null;
-        if (name === null) {
-            return null;
-        }
-        const tail = UI.kwiver_style_endpoint_from_runtime(runtime_style.tail);
-        const body = UI.kwiver_style_endpoint_from_runtime(runtime_style.body);
-        const head = UI.kwiver_style_endpoint_from_runtime(runtime_style.head);
-        if (tail === null || body === null || head === null) {
-            return null;
-        }
-        return {
-            name,
-            tail,
-            body,
-            head,
-        };
-    }
-
-    static kwiver_style_patch_from_js(style) {
-        if (!style || typeof style !== "object") {
-            return null;
-        }
-
-        const endpoint_patch = (endpoint) => {
-            if (!endpoint || typeof endpoint !== "object") {
-                return null;
-            }
-            const patch = {};
-            if (typeof endpoint.name === "string") {
-                patch.name = endpoint.name;
-            }
-            if (typeof endpoint.side === "string") {
-                patch.side = endpoint.side;
-            }
-            return Object.keys(patch).length > 0 ? patch : null;
-        };
-
-        const patch = {};
-        if (typeof style.name === "string") {
-            patch.name = style.name;
-        }
-        const tail = endpoint_patch(style.tail);
-        if (tail !== null) {
-            patch.tail = tail;
-        }
-        const body = endpoint_patch(style.body);
-        if (body !== null) {
-            patch.body = body;
-        }
-        const head = endpoint_patch(style.head);
-        if (head !== null) {
-            patch.head = head;
-        }
-
-        return Object.keys(patch).length > 0 ? patch : null;
-    }
-
-    static kwiver_style_to_json(style) {
-        const normalized = UI.kwiver_style_from_runtime(style);
-        if (normalized === null) {
-            return null;
-        }
-        return {
-            name: normalized.name,
-            tail: {
-                name: normalized.tail?.name ?? "none",
-                side: UI.kwiver_edge_style_side(normalized.tail?.side),
-            },
-            body: {
-                name: normalized.body?.name ?? "cell",
-                side: UI.kwiver_edge_style_side(normalized.body?.side),
-            },
-            head: {
-                name: normalized.head?.name ?? "arrowhead",
-                side: UI.kwiver_edge_style_side(normalized.head?.side),
-            },
-        };
     }
 
     static kwiver_clone_style(style) {
@@ -949,7 +698,7 @@ class UI {
         const edge_alignment_source = Boolean(options.edge_alignment?.source);
         const edge_alignment_target = Boolean(options.edge_alignment?.target);
         const colour = UI.kwiver_colour_to_json(options.colour);
-        const style = UI.kwiver_style_to_json(options.style);
+        const style = UI.kwiver_clone_style(options.style);
 
         if (
             !Number.isInteger(label_position)
@@ -961,7 +710,6 @@ class UI {
             || !Number.isInteger(shorten_target)
             || !Number.isInteger(level)
             || colour === null
-            || style === null
         ) {
             return null;
         }
@@ -984,63 +732,16 @@ class UI {
         };
     }
 
-    static kwiver_edge_options_from_runtime(runtime_options) {
-        if (!runtime_options || typeof runtime_options !== "object") {
-            return null;
-        }
-
-        const label_alignment = typeof runtime_options.label_alignment === "string"
-            ? runtime_options.label_alignment
-            : null;
-        const label_position = Number(runtime_options.label_position);
-        const offset = Number(runtime_options.offset);
-        const curve = Number(runtime_options.curve);
-        const radius = Number(runtime_options.radius);
-        const angle = Number(runtime_options.angle);
-        const shorten_source = Number(runtime_options.shorten_source);
-        const shorten_target = Number(runtime_options.shorten_target);
-        const level = Number(runtime_options.level);
-        const shape = ["arc", "bezier"].includes(runtime_options.shape)
-            ? runtime_options.shape
-            : null;
-        const colour = UI.kwiver_colour_from_runtime(runtime_options.colour);
-        const style = UI.kwiver_style_from_runtime(runtime_options.style);
-        if (
-            label_alignment === null
-            || !Number.isInteger(label_position)
-            || !Number.isInteger(offset)
-            || !Number.isInteger(curve)
-            || !Number.isInteger(radius)
-            || !Number.isInteger(angle)
-            || !Number.isInteger(shorten_source)
-            || !Number.isInteger(shorten_target)
-            || !Number.isInteger(level)
-            || shape === null
-            || colour === null
-            || style === null
-        ) {
-            return null;
-        }
-
+    static kwiver_edge_options_from_runtime(options) {
+        if (!options) return null;
+        const { shorten_source, shorten_target, edge_alignment_source, edge_alignment_target,
+            colour, style, ...rest } = options;
         return {
-            label_alignment,
-            label_position,
-            offset,
-            curve,
-            radius,
-            angle,
-            shorten: {
-                source: shorten_source,
-                target: shorten_target,
-            },
-            level,
-            shape,
-            colour,
-            edge_alignment: {
-                source: Boolean(runtime_options.edge_alignment_source),
-                target: Boolean(runtime_options.edge_alignment_target),
-            },
-            style,
+            ...rest,
+            shorten: { source: shorten_source, target: shorten_target },
+            edge_alignment: { source: edge_alignment_source, target: edge_alignment_target },
+            colour: UI.kwiver_colour_from_runtime(colour),
+            style: UI.kwiver_clone_style(style),
         };
     }
 
@@ -1060,289 +761,23 @@ class UI {
                 === UI.kwiver_edge_style_side(js_style.head?.side);
     }
 
-    static kwiver_runtime_endpoint_projection(runtime_projection) {
-        if (!runtime_projection || typeof runtime_projection !== "object") {
-            return null;
-        }
-        const kind = runtime_projection.kind;
-        const has_vertex_endpoint = runtime_projection.has_vertex_endpoint;
-        if (
-            (kind !== "vertex" && kind !== "edge")
-            || typeof has_vertex_endpoint !== "boolean"
-        ) {
-            return null;
-        }
-        return {
-            kind,
-            has_vertex_endpoint,
+    static kwiver_runtime_cell_record(cell, js_by_id = null) {
+        if (!cell) return null;
+        const { kind, id, level, label, label_colour } = cell;
+        const record = {
+            kind, runtime_id: id, level, label,
+            label_colour: UI.kwiver_colour_from_runtime(label_colour),
         };
-    }
-
-    static kwiver_runtime_selection_panel_state(runtime_state) {
-        if (!runtime_state || typeof runtime_state !== "object") {
-            return null;
+        if (kind === "vertex") {
+            return { ...record, position: new Position(cell.x, cell.y) };
         }
-        const selection_size = Number(runtime_state.selection_size);
-        const label = runtime_state.label === null
-            ? null
-            : (typeof runtime_state.label === "string" ? runtime_state.label : null);
-        const label_colour = runtime_state.label_colour === null
-            ? null
-            : UI.kwiver_colour_from_runtime(runtime_state.label_colour);
-        const edge_angle = runtime_state.edge_angle === null
-            ? null
-            : Number(runtime_state.edge_angle);
-        const label_alignment = runtime_state.label_alignment === null
-            ? null
-            : (typeof runtime_state.label_alignment === "string"
-                ? runtime_state.label_alignment
-                : null);
-        const label_position = runtime_state.label_position === null
-            ? null
-            : Number(runtime_state.label_position);
-        const offset = runtime_state.offset === null ? null : Number(runtime_state.offset);
-        const curve = runtime_state.curve === null ? null : Number(runtime_state.curve);
-        const radius = runtime_state.radius === null ? null : Number(runtime_state.radius);
-        const angle = runtime_state.angle === null ? null : Number(runtime_state.angle);
-        const length = runtime_state.length === null
-            ? null
-            : {
-                source: Number(runtime_state.length?.source),
-                target: Number(runtime_state.length?.target),
-            };
-        const level = runtime_state.level === null ? null : Number(runtime_state.level);
-        const edge_type = runtime_state.edge_type === null
-            ? null
-            : (typeof runtime_state.edge_type === "string" ? runtime_state.edge_type : null);
-        const edge_colour = runtime_state.edge_colour === null
-            ? null
-            : UI.kwiver_colour_from_runtime(runtime_state.edge_colour);
-        const tail_type = runtime_state.tail_type === null
-            ? null
-            : (typeof runtime_state.tail_type === "string" ? runtime_state.tail_type : null);
-        const body_type = runtime_state.body_type === null
-            ? null
-            : (typeof runtime_state.body_type === "string" ? runtime_state.body_type : null);
-        const head_type = runtime_state.head_type === null
-            ? null
-            : (typeof runtime_state.head_type === "string" ? runtime_state.head_type : null);
-        if (
-            !Number.isInteger(selection_size)
-            || typeof runtime_state.has_selection !== "boolean"
-            || typeof runtime_state.has_selected_edges !== "boolean"
-            || typeof runtime_state.has_selected_nonloop_edges !== "boolean"
-            || typeof runtime_state.has_selected_loop_edges !== "boolean"
-            || (runtime_state.label !== null && label === null)
-            || (runtime_state.label_colour !== null && label_colour === null)
-            || (runtime_state.edge_angle !== null && !Number.isFinite(edge_angle))
-            || (runtime_state.label_alignment !== null && label_alignment === null)
-            || (runtime_state.label_position !== null && !Number.isInteger(label_position))
-            || (runtime_state.offset !== null && !Number.isInteger(offset))
-            || (runtime_state.curve !== null && !Number.isInteger(curve))
-            || (runtime_state.radius !== null && !Number.isInteger(radius))
-            || (runtime_state.angle !== null && !Number.isInteger(angle))
-            || (runtime_state.length !== null && (
-                !Number.isInteger(length?.source) || !Number.isInteger(length?.target)
-            ))
-            || (runtime_state.level !== null && !Number.isInteger(level))
-            || (runtime_state.edge_type !== null && edge_type === null)
-            || (runtime_state.edge_colour !== null && edge_colour === null)
-            || (runtime_state.tail_type !== null && tail_type === null)
-            || (runtime_state.body_type !== null && body_type === null)
-            || (runtime_state.head_type !== null && head_type === null)
-            || typeof runtime_state.all_edges_are_arrows !== "boolean"
-            || !Number.isInteger(Number(runtime_state.corners))
-            || !Number.isInteger(Number(runtime_state.inverse_corners))
-            || typeof runtime_state.endpoint_positioning_source_visible !== "boolean"
-            || typeof runtime_state.endpoint_positioning_source_checked !== "boolean"
-            || typeof runtime_state.endpoint_positioning_target_visible !== "boolean"
-            || typeof runtime_state.endpoint_positioning_target_checked !== "boolean"
-        ) {
-            return null;
-        }
+        const { source_id, target_id, source_projection, target_projection } = cell;
         return {
-            selection_size,
-            has_selection: runtime_state.has_selection,
-            has_selected_edges: runtime_state.has_selected_edges,
-            has_selected_nonloop_edges: runtime_state.has_selected_nonloop_edges,
-            has_selected_loop_edges: runtime_state.has_selected_loop_edges,
-            label,
-            label_colour,
-            edge_angle,
-            label_alignment,
-            label_position,
-            offset,
-            curve,
-            radius,
-            angle,
-            length,
-            level,
-            edge_type,
-            edge_colour,
-            tail_type,
-            body_type,
-            head_type,
-            all_edges_are_arrows: runtime_state.all_edges_are_arrows,
-            corners: Number(runtime_state.corners),
-            inverse_corners: Number(runtime_state.inverse_corners),
-            endpoint_positioning_source_visible: runtime_state.endpoint_positioning_source_visible,
-            endpoint_positioning_source_checked: runtime_state.endpoint_positioning_source_checked,
-            endpoint_positioning_target_visible: runtime_state.endpoint_positioning_target_visible,
-            endpoint_positioning_target_checked: runtime_state.endpoint_positioning_target_checked,
+            ...record, source_id, target_id, source_projection, target_projection,
+            source: js_by_id?.get(source_id) ?? null,
+            target: js_by_id?.get(target_id) ?? null,
+            options: UI.kwiver_edge_options_from_runtime(cell.options),
         };
-    }
-
-    static kwiver_runtime_selection_toolbar_state(runtime_state) {
-        if (!runtime_state || typeof runtime_state !== "object") {
-            return null;
-        }
-        const all_cells_count = Number(runtime_state.all_cells_count);
-        const selected_count = Number(runtime_state.selected_count);
-        if (
-            !Number.isInteger(all_cells_count)
-            || !Number.isInteger(selected_count)
-            || typeof runtime_state.has_selection !== "boolean"
-            || typeof runtime_state.has_any_cells !== "boolean"
-            || typeof runtime_state.has_vertices !== "boolean"
-            || typeof runtime_state.can_select_all !== "boolean"
-            || typeof runtime_state.can_expand_connected !== "boolean"
-            || typeof runtime_state.can_deselect_all !== "boolean"
-            || typeof runtime_state.can_delete !== "boolean"
-            || typeof runtime_state.can_transform !== "boolean"
-        ) {
-            return null;
-        }
-        return {
-            all_cells_count,
-            selected_count,
-            has_selection: runtime_state.has_selection,
-            has_any_cells: runtime_state.has_any_cells,
-            has_vertices: runtime_state.has_vertices,
-            can_select_all: runtime_state.can_select_all,
-            can_expand_connected: runtime_state.can_expand_connected,
-            can_deselect_all: runtime_state.can_deselect_all,
-            can_delete: runtime_state.can_delete,
-            can_transform: runtime_state.can_transform,
-        };
-    }
-
-    static kwiver_runtime_cell_record(runtime_cell, js_by_id = null) {
-        if (!runtime_cell || typeof runtime_cell !== "object") {
-            return null;
-        }
-
-        const runtime_id = Number(runtime_cell.id);
-        const level = Number(runtime_cell.level);
-        const label = typeof runtime_cell.label === "string" ? runtime_cell.label : null;
-        const label_colour = UI.kwiver_colour_from_runtime(runtime_cell.label_colour);
-        if (
-            !Number.isInteger(runtime_id)
-            || !Number.isInteger(level)
-            || label === null
-            || label_colour === null
-        ) {
-            return null;
-        }
-
-        if (runtime_cell.kind === "vertex") {
-            const x = Number(runtime_cell.x);
-            const y = Number(runtime_cell.y);
-            if (!Number.isInteger(x) || !Number.isInteger(y)) {
-                return null;
-            }
-            return {
-                kind: "vertex",
-                runtime_id,
-                level,
-                label,
-                label_colour,
-                position: new Position(x, y),
-            };
-        }
-
-        if (runtime_cell.kind === "edge") {
-            const source_id = Number(runtime_cell.source_id);
-            const target_id = Number(runtime_cell.target_id);
-            const source_projection = UI.kwiver_runtime_endpoint_projection(
-                runtime_cell.source_projection,
-            );
-            const target_projection = UI.kwiver_runtime_endpoint_projection(
-                runtime_cell.target_projection,
-            );
-            const options = UI.kwiver_edge_options_from_runtime(runtime_cell.options);
-            if (
-                !Number.isInteger(source_id)
-                || !Number.isInteger(target_id)
-                || source_projection === null
-                || target_projection === null
-                || options === null
-            ) {
-                return null;
-            }
-            return {
-                kind: "edge",
-                runtime_id,
-                level,
-                label,
-                label_colour,
-                source_id,
-                target_id,
-                source_projection,
-                target_projection,
-                source: js_by_id?.get(source_id) ?? null,
-                target: js_by_id?.get(target_id) ?? null,
-                options,
-            };
-        }
-
-        return null;
-    }
-
-    static kwiver_cell_matches_runtime_record(cell, runtime_record) {
-        if (!cell || !runtime_record || cell.is_vertex() !== (runtime_record.kind === "vertex")) {
-            return false;
-        }
-        if (
-            cell.kwiver_render_label() !== runtime_record.label
-            || cell.kwiver_render_level() !== runtime_record.level
-            || !UI.kwiver_js_colours_equal(
-                cell.kwiver_render_label_colour(),
-                runtime_record.label_colour,
-            )
-        ) {
-            return false;
-        }
-        if (runtime_record.kind === "vertex") {
-            return cell.position?.x === runtime_record.position.x
-                && cell.position?.y === runtime_record.position.y;
-        }
-
-        const source_id = Number(cell.kwiver_render_source()?.kwiver_id);
-        const target_id = Number(cell.kwiver_render_target()?.kwiver_id);
-        const edge_options = cell.kwiver_render_options();
-        if (
-            !Number.isInteger(source_id)
-            || !Number.isInteger(target_id)
-            || edge_options == null
-        ) {
-            return false;
-        }
-        return source_id === runtime_record.source_id
-            && target_id === runtime_record.target_id
-            && runtime_record.options.label_alignment === edge_options.label_alignment
-            && runtime_record.options.label_position === Number(edge_options.label_position)
-            && runtime_record.options.offset === Number(edge_options.offset)
-            && runtime_record.options.curve === Number(edge_options.curve)
-            && runtime_record.options.radius === Number(edge_options.radius)
-            && runtime_record.options.angle === Number(edge_options.angle)
-            && runtime_record.options.shorten.source === Number(edge_options.shorten.source)
-            && runtime_record.options.shorten.target === Number(edge_options.shorten.target)
-            && runtime_record.options.level === Number(edge_options.level)
-            && runtime_record.options.shape === edge_options.shape
-            && runtime_record.options.edge_alignment.source === Boolean(edge_options.edge_alignment.source)
-            && runtime_record.options.edge_alignment.target === Boolean(edge_options.edge_alignment.target)
-            && UI.kwiver_js_colours_equal(runtime_record.options.colour, edge_options.colour)
-            && UI.kwiver_edge_styles_equal(runtime_record.options.style, edge_options.style);
     }
 
     static kwiver_apply_runtime_cell_level(ui, cell, level, origin = "ui.runtime.apply.level") {
@@ -1469,9 +904,13 @@ class UI {
         if (!Array.isArray(requested_ids)) {
             return null;
         }
-        return UI.kwiver_runtime_selection_panel_state(
-            kwiver_bridge_selection_panel_state(requested_ids, origin),
-        );
+        const state = kwiver_bridge_selection_panel_state(requested_ids, origin);
+        if (!state) return null;
+        return {
+            ...state,
+            label_colour: UI.kwiver_colour_from_runtime(state.label_colour),
+            edge_colour: UI.kwiver_colour_from_runtime(state.edge_colour),
+        };
     }
 
     kwiver_require_runtime_selection_panel_state(
@@ -1493,9 +932,7 @@ class UI {
         if (!Array.isArray(requested_ids)) {
             return null;
         }
-        return UI.kwiver_runtime_selection_toolbar_state(
-            kwiver_bridge_selection_toolbar_state(requested_ids, origin),
-        );
+        return kwiver_bridge_selection_toolbar_state(requested_ids, origin);
     }
 
     kwiver_require_runtime_selection_toolbar_state(
@@ -1516,15 +953,6 @@ class UI {
     ) {
         if (!Array.isArray(runtime_cells)) {
             throw new Error("[kwiver-only] " + origin + ": runtime snapshot unavailable");
-        }
-
-        const runtime_by_id = new Map();
-        for (const runtime_cell of runtime_cells) {
-            const runtime_id = Number(runtime_cell?.id);
-            if (!Number.isInteger(runtime_id) || runtime_by_id.has(runtime_id)) {
-                throw new Error("[kwiver-only] " + origin + ": invalid runtime id");
-            }
-            runtime_by_id.set(runtime_id, runtime_cell);
         }
 
         const ordered_runtime_cells = [...runtime_cells].sort((a, b) => {
@@ -1606,10 +1034,6 @@ class UI {
             throw error;
         }
 
-        for (const cell of imported_cells) {
-            this.kwiver_assert_runtime_cell_match(cell, origin, runtime_by_id);
-        }
-
         return new Set(imported_cells);
     }
 
@@ -1641,31 +1065,7 @@ class UI {
     }
 
     kwiver_runtime_cells_by_id() {
-        const runtime_snapshot = this.kwiver_runtime_snapshot("ui.runtime.cells_by_id.snapshot");
-        if (runtime_snapshot === null) {
-            return null;
-        }
-        const runtime_cells = kwiver_bridge_cell_records_for_ids(
-            runtime_snapshot.cell_ids,
-            "ui.runtime.cells_by_id.records",
-            runtime_snapshot,
-        );
-        if (!Array.isArray(runtime_cells)) {
-            return null;
-        }
-
-        const runtime_by_id = new Map();
-        for (const runtime_cell of runtime_cells) {
-            if (!runtime_cell || typeof runtime_cell !== "object") {
-                return null;
-            }
-            const cell_id = Number(runtime_cell.id);
-            if (!Number.isInteger(cell_id) || runtime_by_id.has(cell_id)) {
-                return null;
-            }
-            runtime_by_id.set(cell_id, runtime_cell);
-        }
-        return runtime_by_id;
+        return kwiver_bridge_cells_by_id("ui.runtime.cells_by_id.snapshot");
     }
 
     kwiver_runtime_cell_snapshot(cell, runtime_by_id = null) {
@@ -1741,7 +1141,7 @@ class UI {
             return null;
         }
         const runtime_edge = this.kwiver_runtime_edge_snapshot(edge, runtime_by_id);
-        return UI.kwiver_runtime_endpoint_projection(runtime_edge?.[`${end}_projection`]);
+        return runtime_edge?.[`${end}_projection`] ?? null;
     }
 
     kwiver_runtime_edge_endpoint_projects_vertex(edge, end, runtime_by_id = null) {
@@ -1889,121 +1289,36 @@ class UI {
         return js_by_id;
     }
 
-    kwiver_sync_runtime_selection_from_ui(origin = "ui.history.selection") {
-        const selected_ids = [];
-        for (const cell of this.selection) {
-            if (!Number.isInteger(cell.kwiver_id)) {
-                return false;
-            }
-            selected_ids.push(cell.kwiver_id);
-        }
-
-        const envelope = kwiver_bridge_set_selection(selected_ids, origin);
-        return envelope !== null && envelope.ok === true;
-    }
-
-    kwiver_sync_runtime_selection_or_throw(origin = "ui.selection") {
-        if (!this.kwiver_sync_runtime_selection_from_ui(origin)) {
-            throw new Error("[kwiver-only] " + origin + ": selection sync failed");
-        }
-    }
-
-    kwiver_runtime_selection_ids_from_envelope(envelope) {
-        if (!envelope || typeof envelope !== "object") {
-            return null;
-        }
-
-        const result = envelope.result && typeof envelope.result === "object"
-            ? envelope.result
-            : null;
-        const after = envelope.after && typeof envelope.after === "object"
-            ? envelope.after
-            : null;
-        if (Array.isArray(result?.selection)) {
-            return result.selection;
-        }
-        if (Array.isArray(after?.selection)) {
-            return after.selection;
-        }
-        return [];
+    kwiver_selected_ids() {
+        return runtimeFunction("ffi_runtime_editor_selection")(runtimeSession());
     }
 
     kwiver_apply_runtime_selection_from_envelope(envelope) {
-        const selected_ids = this.kwiver_runtime_selection_ids_from_envelope(envelope);
-        return selected_ids !== null && this.kwiver_apply_runtime_selection(selected_ids);
+        return this.render_selection(envelope?.after?.selection);
     }
 
-    kwiver_apply_runtime_selection(
-        selected_ids,
-        origin = "ui.selection.runtime",
-    ) {
-        if (!Array.isArray(selected_ids)) {
-            return false;
-        }
-        const js_by_id = this.kwiver_js_cells_by_id();
-        const next_selection = [];
-        for (const raw_id of selected_ids) {
-            const cell_id = Number(raw_id);
-            if (!Number.isInteger(cell_id)) {
-                continue;
-            }
-            const cell = js_by_id.get(cell_id);
-            if (cell) {
-                next_selection.push(cell);
-            }
-        }
+    kwiver_apply_runtime_selection(ids) {
+        if (!Array.isArray(ids)) return false;
+        return this.render_selection(runtimeFunction("ffi_runtime_select_cells")(runtimeSession(), ids, true));
+    }
 
-        const previous_selection = this.selection;
-        const next_selection_set = new Set(next_selection);
-        let selection_changed = previous_selection.size !== next_selection_set.size;
-        if (!selection_changed) {
-            for (const cell of next_selection_set) {
-                if (!previous_selection.has(cell)) {
-                    selection_changed = true;
-                    break;
-                }
-            }
-        }
-        if (!selection_changed) {
+    render_selection(ids, refresh = false) {
+        const next = this.kwiver_cells_from_runtime_ids(ids);
+        if (next === null) return false;
+        const previous = this.selection;
+        // History retains old view selections. Never mutate a published set.
+        if (!refresh && previous.size === next.size && [...next].every(cell => previous.has(cell))) {
             return true;
         }
-
-        for (const cell of previous_selection) {
-            if (!next_selection_set.has(cell)) {
-                cell.deselect();
-            }
-        }
-        for (const cell of next_selection_set) {
-            if (!previous_selection.has(cell)) {
-                cell.select();
-            }
-        }
-
-        this.selection = next_selection_set;
-        if (!this.kwiver_sync_runtime_selection_from_ui(origin)) {
-            return false;
-        }
+        this.selection = next;
+        for (const cell of previous) if (!next.has(cell)) cell.deselect();
+        for (const cell of next) if (!previous.has(cell)) cell.select();
         this.update_focus_tooltip();
         this.panel.update(this);
         this.toolbar.update(this);
-        if (this.selection_contains_edge()) {
-            this.panel.element.class_list.remove("hidden");
-        }
-        if (this.selection.size > 0) {
-            this.panel.label_input.parent.class_list.remove("hidden");
-        }
+        if (this.selection_contains_edge()) this.panel.element.class_list.remove("hidden");
+        if (next.size) this.panel.label_input.parent.class_list.remove("hidden");
         return true;
-    }
-
-    kwiver_selected_ids() {
-        const selected_ids = [];
-        for (const cell of this.selection) {
-            if (!Number.isInteger(cell.kwiver_id)) {
-                return null;
-            }
-            selected_ids.push(cell.kwiver_id);
-        }
-        return selected_ids;
     }
 
     kwiver_cell_ids_from_cells(cells) {
@@ -2248,6 +1563,7 @@ class UI {
             Number(position.y),
             colour_json,
             origin,
+            true,
         );
         if (!envelope) {
             return null;
@@ -2292,6 +1608,7 @@ class UI {
             options_json,
             colour_json,
             origin,
+            true,
         );
         if (!envelope) {
             return null;
@@ -2303,29 +1620,6 @@ class UI {
         }
 
         return { id, envelope };
-    }
-
-    kwiver_assert_runtime_cell_match(cell, context = "ui.create", runtime_by_id = null) {
-        if (!cell || !Number.isInteger(cell.kwiver_id)) {
-            throw new Error("[kwiver-only] " + context + ": cell missing kwiver id");
-        }
-
-        const runtime_cells_by_id = runtime_by_id ?? this.kwiver_runtime_cells_by_id();
-        if (runtime_cells_by_id === null) {
-            throw new Error("[kwiver-only] " + context + ": runtime snapshot unavailable");
-        }
-
-        const runtime_cell = runtime_cells_by_id.get(cell.kwiver_id);
-        const runtime_record = UI.kwiver_runtime_cell_record(
-            runtime_cell,
-            cell.is_edge() ? this.kwiver_js_cells_by_id() : null,
-        );
-        if (runtime_record === null) {
-            throw new Error("[kwiver-only] " + context + ": runtime cell missing");
-        }
-        if (!UI.kwiver_cell_matches_runtime_record(cell, runtime_record)) {
-            throw new Error("[kwiver-only] " + context + ": runtime cell mismatch");
-        }
     }
 
     kwiver_create_vertex(
@@ -2364,7 +1658,6 @@ class UI {
             runtime_record.label_colour,
             runtime_record.runtime_id,
         );
-        this.kwiver_assert_runtime_cell_match(vertex, origin);
         return vertex;
     }
 
@@ -2376,16 +1669,8 @@ class UI {
         label_colour = Colour.black(),
         origin = "ui.create.edge",
     ) {
-        const runtime_before_by_id = this.kwiver_runtime_cells_by_id();
-        const source_level = this.kwiver_runtime_cell_level(source, runtime_before_by_id);
-        const target_level = this.kwiver_runtime_cell_level(target, runtime_before_by_id);
-        if (runtime_before_by_id === null || source_level === null || target_level === null) {
-            throw new Error("[kwiver-only] " + origin + ": runtime endpoint snapshot unavailable");
-        }
-        const normalized_options = Edge.default_options(Object.assign(
-            { level: Math.max(source_level, target_level) + 1 },
-            options,
-        ));
+        const { level } = connectionPreview(this, { source, target, reconnect: null, loop: false });
+        const normalized_options = Edge.default_options({ level, ...options });
 
         const added = this.kwiver_add_edge_runtime(
             source,
@@ -2432,270 +1717,7 @@ class UI {
             false,
             false,
         );
-        this.kwiver_assert_runtime_cell_match(edge, origin);
         return edge;
-    }
-
-    kwiver_history_capture_records(cells, origin = "ui.history.records") {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-
-        const runtime_by_id = this.kwiver_runtime_cells_by_id();
-        if (runtime_by_id === null) {
-            throw new Error("[kwiver-only] " + origin + ": runtime snapshot unavailable");
-        }
-
-        const ordered = (cells instanceof Set || Array.isArray(cells))
-            ? Array.from(cells).sort((left, right) => {
-                const left_level = this.kwiver_runtime_cell_level(left, runtime_by_id);
-                const right_level = this.kwiver_runtime_cell_level(right, runtime_by_id);
-                if (!Number.isInteger(left_level) || !Number.isInteger(right_level)) {
-                    throw new Error("[kwiver-only] " + origin + ": runtime cell level missing");
-                }
-                if (left_level !== right_level) {
-                    return left_level - right_level;
-                }
-                return Number(left?.kwiver_id) - Number(right?.kwiver_id);
-            })
-            : [];
-
-        const records = [];
-        for (const cell of ordered) {
-            if (!cell || !Number.isInteger(cell.kwiver_id)) {
-                throw new Error("[kwiver-only] " + origin + ": cell missing kwiver id");
-            }
-
-            const runtime_cell = runtime_by_id.get(cell.kwiver_id);
-            if (!runtime_cell || typeof runtime_cell !== "object") {
-                throw new Error("[kwiver-only] " + origin + ": runtime cell missing");
-            }
-
-            const runtime_record = UI.kwiver_runtime_cell_record(runtime_cell);
-            if (runtime_record === null) {
-                throw new Error("[kwiver-only] " + origin + ": runtime cell snapshot invalid");
-            }
-            records.push({
-                ...runtime_record,
-                cell,
-            });
-        }
-
-        return records;
-    }
-
-    kwiver_history_create(cells_or_records) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.create.selection")) {
-            return null;
-        }
-
-        const ordered = (cells_or_records instanceof Set || Array.isArray(cells_or_records))
-            ? Array.from(cells_or_records).sort((left, right) => {
-                const left_level = Number(left?.level);
-                const right_level = Number(right?.level);
-                if (left_level !== right_level) {
-                    return left_level - right_level;
-                }
-                return Number(left?.runtime_id ?? left?.kwiver_id) - Number(right?.runtime_id ?? right?.kwiver_id);
-            })
-            : [];
-        const recreated_by_runtime_id = new Map();
-
-        let last_envelope = null;
-        for (const record of ordered) {
-            const cell = record?.cell ?? record;
-            let added = null;
-            if (record?.kind === "vertex") {
-                added = this.kwiver_add_vertex_runtime(
-                    record.label,
-                    record.position,
-                    record.label_colour,
-                    "ui.history.create",
-                );
-            } else if (record?.kind === "edge") {
-                const js_by_id = this.kwiver_js_cells_by_id();
-                const source = recreated_by_runtime_id.get(record.source_id)
-                    ?? js_by_id.get(record.source_id)
-                    ?? record.cell?.source
-                    ?? null;
-                const target = recreated_by_runtime_id.get(record.target_id)
-                    ?? js_by_id.get(record.target_id)
-                    ?? record.cell?.target
-                    ?? null;
-                if (!source || !target) {
-                    throw new Error("[kwiver-only] ui.history.create: runtime edge endpoints unavailable");
-                }
-                added = this.kwiver_add_edge_runtime(
-                    source,
-                    target,
-                    record.label,
-                    record.options,
-                    record.label_colour,
-                    "ui.history.create",
-                );
-            }
-            if (added === null) {
-                return null;
-            }
-
-            cell.kwiver_id = added.id;
-            const runtime_by_id = this.kwiver_runtime_cells_by_id();
-            const runtime_cell = runtime_by_id?.get(added.id);
-            if (!runtime_cell) {
-                throw new Error("[kwiver-only] ui.history.create: runtime cell snapshot invalid");
-            }
-            UI.kwiver_apply_runtime_cell_snapshot(
-                this,
-                cell,
-                runtime_cell,
-                "ui.history.create",
-                false,
-                false,
-                false,
-            );
-            this.kwiver_assert_runtime_cell_match(cell, "history.create");
-            if (Number.isInteger(record?.runtime_id)) {
-                recreated_by_runtime_id.set(record.runtime_id, cell);
-            }
-            last_envelope = added.envelope;
-        }
-
-        return {
-            ordered: ordered.map((record) => record?.cell ?? record),
-            selection: this.kwiver_runtime_selection_ids_from_envelope(last_envelope) ?? [],
-        };
-    }
-
-    kwiver_history_move(displacements, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.move.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const displacement of displacements) {
-            const vertex_id = this.kwiver_cell_id(displacement.vertex);
-            const position = displacement[to];
-            if (!Number.isInteger(vertex_id) || !position) {
-                return null;
-            }
-            const envelope = kwiver_bridge_move_vertex_json(
-                vertex_id,
-                position.x,
-                position.y,
-                "ui.history.move",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_label(labels, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.label.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const label of labels) {
-            const cell_id = this.kwiver_cell_id(label.cell);
-            if (!Number.isInteger(cell_id)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_set_label_json(
-                cell_id,
-                label[to],
-                "ui.history.label",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_label_colour(label_colours, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.label_colour.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const label_colour of label_colours) {
-            const cell_id = this.kwiver_cell_id(label_colour.cell);
-            if (!Number.isInteger(cell_id)) {
-                return null;
-            }
-            const colour_json = UI.kwiver_colour_to_json(label_colour[to]);
-            if (colour_json === null) {
-                return null;
-            }
-            const envelope = kwiver_bridge_set_label_colour_json(
-                cell_id,
-                colour_json,
-                "ui.history.label_colour",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_delete(cells, when) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.delete.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        const runtime_by_id = this.kwiver_runtime_cells_by_id();
-        if (runtime_by_id === null) {
-            return null;
-        }
-        const ordered = Array.from(cells).sort((left, right) => {
-            const left_level = this.kwiver_runtime_cell_level(left, runtime_by_id);
-            const right_level = this.kwiver_runtime_cell_level(right, runtime_by_id);
-            if (!Number.isInteger(left_level) || !Number.isInteger(right_level)) {
-                throw new Error("[kwiver-only] ui.history.delete: runtime cell level missing");
-            }
-            if (left_level !== right_level) {
-                return right_level - left_level;
-            }
-            return Number(right?.kwiver_id) - Number(left?.kwiver_id);
-        });
-        for (const cell of ordered) {
-            const cell_id = this.kwiver_cell_id(cell);
-            if (!Number.isInteger(cell_id)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_remove_json(
-                cell_id,
-                when,
-                "ui.history.delete",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
     }
 
     kwiver_history_flush(when, origin = "ui.history.flush") {
@@ -2708,9 +1730,6 @@ class UI {
             return null;
         }
         if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.connect.selection")) {
             return null;
         }
 
@@ -2798,417 +1817,6 @@ class UI {
         return connect_envelope;
     }
 
-    kwiver_history_set_edge_label_alignment(alignments, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.label_alignment.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const alignment of alignments) {
-            const edge_id = this.kwiver_cell_id(alignment.edge);
-            if (!Number.isInteger(edge_id) || typeof alignment[to] !== "string") {
-                return null;
-            }
-            const envelope = kwiver_bridge_set_edge_label_alignment_json(
-                edge_id,
-                alignment[to],
-                "ui.history.label_alignment",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_label_position(label_positions, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.label_position.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const label_position of label_positions) {
-            const edge_id = this.kwiver_cell_id(label_position.edge);
-            const position_value = Number(label_position[to]);
-            if (!Number.isInteger(edge_id) || !Number.isInteger(position_value)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_set_edge_label_position_json(
-                edge_id,
-                position_value,
-                "ui.history.label_position",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_offset(offsets, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.offset.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const offset of offsets) {
-            const edge_id = this.kwiver_cell_id(offset.edge);
-            if (!Number.isInteger(edge_id)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_set_edge_offset_json(
-                edge_id,
-                offset[to],
-                "ui.history.offset",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_curve(curves, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.curve.selection")) {
-            return null;
-        }
-
-        const runtime_by_id = this.kwiver_runtime_cells_by_id();
-        if (runtime_by_id === null) {
-            return null;
-        }
-        let last_envelope = null;
-        for (const curve of curves) {
-            if (this.kwiver_runtime_edge_is_loop(curve.edge, runtime_by_id) !== false) {
-                continue;
-            }
-            const edge_id = this.kwiver_cell_id(curve.edge);
-            if (!Number.isInteger(edge_id)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_set_edge_curve_json(
-                edge_id,
-                curve[to],
-                "ui.history.curve",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_style(styles, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.style.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const style of styles) {
-            const edge_id = this.kwiver_cell_id(style.edge);
-            if (!Number.isInteger(edge_id)) {
-                return null;
-            }
-            const style_patch = UI.kwiver_style_patch_from_js(style[to]);
-            if (style_patch === null) {
-                return null;
-            }
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                { style: style_patch },
-                "ui.history.style",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_colour(colours, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.colour.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const colour of colours) {
-            const edge_id = this.kwiver_cell_id(colour.edge);
-            if (!Number.isInteger(edge_id)) {
-                return null;
-            }
-            const colour_json = UI.kwiver_colour_to_json(colour[to]);
-            if (colour_json === null) {
-                return null;
-            }
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                { colour: colour_json },
-                "ui.history.colour",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_radius(radiuss, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.radius.selection")) {
-            return null;
-        }
-
-        const runtime_by_id = this.kwiver_runtime_cells_by_id();
-        if (runtime_by_id === null) {
-            return null;
-        }
-        let last_envelope = null;
-        for (const radius of radiuss) {
-            if (this.kwiver_runtime_edge_is_loop(radius.edge, runtime_by_id) !== true) {
-                continue;
-            }
-            const edge_id = this.kwiver_cell_id(radius.edge);
-            const radius_value = Number(radius[to]);
-            if (!Number.isInteger(edge_id) || !Number.isInteger(radius_value)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                { radius: radius_value },
-                "ui.history.radius",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_angle(angles, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.angle.selection")) {
-            return null;
-        }
-
-        const runtime_by_id = this.kwiver_runtime_cells_by_id();
-        if (runtime_by_id === null) {
-            return null;
-        }
-        let last_envelope = null;
-        for (const angle of angles) {
-            if (this.kwiver_runtime_edge_is_loop(angle.edge, runtime_by_id) !== true) {
-                continue;
-            }
-            const edge_id = this.kwiver_cell_id(angle.edge);
-            const angle_value = Number(angle[to]);
-            if (!Number.isInteger(edge_id) || !Number.isInteger(angle_value)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                { angle: angle_value },
-                "ui.history.angle",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_length(lengths, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.length.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const length of lengths) {
-            const edge_id = this.kwiver_cell_id(length.edge);
-            const shorten = length[to];
-            if (!Number.isInteger(edge_id) || !Array.isArray(shorten) || shorten.length < 2) {
-                return null;
-            }
-            const source = Number(shorten[0]);
-            const target = Number(shorten[1]);
-            if (!Number.isInteger(source) || !Number.isInteger(target)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                {
-                    shorten_source: source,
-                    shorten_target: 100 - target,
-                },
-                "ui.history.length",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_level(levels, to) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.level.selection")) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const level of levels) {
-            const edge_id = this.kwiver_cell_id(level.edge);
-            const level_value = Number(level[to]);
-            if (!Number.isInteger(edge_id) || !Number.isInteger(level_value)) {
-                return null;
-            }
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                { level: level_value },
-                "ui.history.level",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_set_edge_alignment(cells, end) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui("ui.history.edge_alignment.selection")) {
-            return null;
-        }
-
-        const patch_key = end === "source"
-            ? "edge_alignment_source"
-            : end === "target"
-                ? "edge_alignment_target"
-                : null;
-        if (patch_key === null) {
-            return null;
-        }
-
-        const runtime_by_id = this.kwiver_runtime_cells_by_id();
-        if (runtime_by_id === null) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const cell of cells) {
-            const edge_id = this.kwiver_cell_id(cell);
-            if (!Number.isInteger(edge_id)) {
-                return null;
-            }
-            const runtime_options = this.kwiver_runtime_edge_options(cell, runtime_by_id);
-            if (runtime_options === null) {
-                return null;
-            }
-            const next_alignment = !Boolean(runtime_options.edge_alignment[end]);
-            const patch = { [patch_key]: next_alignment };
-            const envelope = kwiver_bridge_patch_edge_options_json(
-                edge_id,
-                patch,
-                "ui.history.edge_alignment",
-            );
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_edge_action(cells, selection_origin, apply_edge) {
-        if (!this.kwiver_ensure_cell_ids()) {
-            return null;
-        }
-        if (!this.kwiver_sync_runtime_selection_from_ui(selection_origin)) {
-            return null;
-        }
-
-        let last_envelope = null;
-        for (const cell of cells) {
-            if (!cell.is_edge()) {
-                continue;
-            }
-            const edge_id = this.kwiver_cell_id(cell);
-            if (!Number.isInteger(edge_id)) {
-                return null;
-            }
-            const envelope = apply_edge(edge_id);
-            if (!envelope) {
-                return null;
-            }
-            last_envelope = envelope;
-        }
-        return last_envelope;
-    }
-
-    kwiver_history_reverse(cells) {
-        return this.kwiver_history_edge_action(
-            cells,
-            "ui.history.reverse.selection",
-            (edge_id) => kwiver_bridge_reverse_edge_json(edge_id, "ui.history.reverse"),
-        );
-    }
-
-    kwiver_history_flip(cells) {
-        return this.kwiver_history_edge_action(
-            cells,
-            "ui.history.flip.selection",
-            (edge_id) => kwiver_bridge_flip_edge_json(edge_id, "ui.history.flip"),
-        );
-    }
-
-    kwiver_history_flip_labels(cells) {
-        return this.kwiver_history_edge_action(
-            cells,
-            "ui.history.flip_labels.selection",
-            (edge_id) => kwiver_bridge_flip_edge_labels_json(
-                edge_id,
-                "ui.history.flip_labels",
-            ),
-        );
-    }
     copy_selection_with_kwiver() {
         const selected_ids = this.kwiver_require_selected_ids("ui.clipboard.copy");
         const exported = kwiver_bridge_export_selection(true, "ui.clipboard.copy", selected_ids);
@@ -3261,10 +1869,7 @@ class UI {
         this.connect_preview = new ConnectPreview(this);
 
         // Reset data regarding existing vertices.
-        this.cell_width = new Map();
-        this.cell_height = new Map();
-        this.cell_width_constraints = new Map();
-        this.cell_height_constraints = new Map();
+        this.reset_grid_sizes();
         this.selection = new Set();
         this.positions = new Map();
         this.update_grid();
@@ -5040,256 +3645,6 @@ class UI {
         }
     }
 
-    /// Get the width or height of a particular grid cell. You should use this instead of directly
-    /// accessing `cell_width` or `cell_height` to ensure it defaults to `default_cell_size`.
-    cell_size(sizes, index) {
-        return sizes.get(index) || this.default_cell_size;
-    }
-
-    /// Get a column or row number corresponding to an offset (in pixels), as well as the partial
-    /// offset from the absolute position of that column and row origin.
-    cell_from_offset(sizes, offset) {
-        // We explore the grid in both directions, starting from the origin.
-        let index = 0;
-        const original_offset = offset;
-        if (offset === 0) {
-            return [index, 0];
-        }
-        // The following two loops have been kept separate to increase readability.
-        // Explore to the right or bottom...
-        while (offset >= 0) {
-            const size = this.cell_size(sizes, index);
-            if (offset < size) {
-                return [index, original_offset - offset];
-            }
-            offset -= size;
-            ++index;
-        }
-        // Explore to the left or top...
-        while (offset <= 0) {
-            --index;
-            const size = this.cell_size(sizes, index);
-            if (Math.abs(offset) < size) {
-                return [index, original_offset - (offset + size)];
-            }
-            offset += size;
-        }
-    }
-
-    /// Get a column and row number corresponding to an offset, as well as the partial offsets from
-    /// the absolute positions of the column and row. See `cell_from_offset` for details.
-    col_row_offset_from_offset(offset) {
-        return [
-            this.cell_from_offset(this.cell_width, offset.x),
-            this.cell_from_offset(this.cell_height, offset.y),
-        ];
-    }
-
-    /// Get a column and row number corresponding to an offset.
-    col_row_from_offset(offset) {
-        return this.col_row_offset_from_offset(offset).map(([index, _]) => index);
-    }
-
-    /// Convert an `Offset` (pixels) to a `Position` (cell indices).
-    /// The inverse function is `offset_from_position`.
-    position_from_offset(offset) {
-        const [col, row] = this.col_row_from_offset(offset);
-        return new Position(col, row);
-    }
-
-    /// A helper method for getting a position from an event.
-    position_from_event(event) {
-        return this.position_from_offset(this.offset_from_event(event));
-    }
-
-    /// A helper method for getting an offset from an event.
-    offset_from_event(event) {
-        const scale = 2 ** this.scale;
-        return new Offset(event.pageX, event.pageY)
-            .sub(new Offset(document.body.offsetWidth / 2, document.body.offsetHeight / 2))
-            .div(scale)
-            .add(this.view);
-    }
-
-    /// Returns half the size of the cell at the given `position`.
-    cell_centre_at_position(position) {
-        return new Offset(
-            this.cell_size(this.cell_width, position.x) / 2,
-            this.cell_size(this.cell_height, position.y) / 2,
-        );
-    }
-
-    /// Computes the offset to the centre of the cell at `position`.
-    centre_offset_from_position(position) {
-        const offset = this.offset_from_position(position);
-        const centre = this.cell_centre_at_position(position);
-        return offset.add(centre);
-    }
-
-    /// Convert a `Position` (cell indices) to an `Offset` (pixels).
-    /// The inverse function is `position_from_offset`.
-    offset_from_position(position) {
-        const offset = Offset.zero();
-
-        // We attempt to explore in each of the four directions in turn.
-        // These four loops could be simplified, but have been left as-is to aid readability.
-
-        if (position.x > 0) {
-            for (let col = 0; col < Math.floor(position.x); ++col) {
-                offset.x += this.cell_size(this.cell_width, col);
-            }
-            offset.x += this.cell_size(this.cell_width, Math.floor(position.x)) * (position.x % 1);
-        }
-        if (position.x < 0) {
-            for (let col = -1; col >= position.x; --col) {
-                offset.x -= this.cell_size(this.cell_width, col);
-            }
-            offset.x += this.cell_size(this.cell_width, Math.floor(position.x)) * (position.x % 1);
-        }
-
-        if (position.y > 0) {
-            for (let row = 0; row < Math.floor(position.y); ++row) {
-                offset.y += this.cell_size(this.cell_height, row);
-            }
-            offset.y += this.cell_size(this.cell_height, Math.floor(position.y)) * (position.y % 1);
-        }
-        if (position.y < 0) {
-            for (let row = -1; row >= position.y; --row) {
-                offset.y -= this.cell_size(this.cell_height, row);
-            }
-            offset.y += this.cell_size(this.cell_height, Math.floor(position.y)) * (position.y % 1);
-        }
-
-        return offset;
-    }
-
-    /// Update the width of the grid columns and the heights of the grid rows at each of the given
-    /// positions.
-    /// The maximum width/height of each cell in a column/row will be used to determine the width/
-    /// height of each column/row.
-    ///
-    /// Returns whether the entire quiver was rerendered (in which case the caller may be able to
-    /// avoid rerendering).
-    update_col_row_size(...positions) {
-        // If no sizes change, we do not have to redraw the grid and cells. Otherwise, we must
-        // redraw everything, as a resized column or row essentially reflows the entire graph.
-        let rerender = false;
-        // We keep the view centred as best we can, so we have to adjust the view if anything is
-        // resized.
-        let view_offset = Offset.zero();
-
-        for (const position of positions) {
-            // Compute how much each column or row size has changed and update the size in
-            // `cell_width_constraints` or `cell_height_constraints`.
-            const delta = (constraints, sizes, offset, margin) => {
-                // If we have just deleted a cell, there may be no constraint data for that offset,
-                // in which case the maximum size is simply zero.
-                const constraint_sizes = constraints.has(offset) ?
-                    Array.from(constraints.get(offset)).map(([_, size]) => size) : [];
-                // The size of a column or row is determined by the largest cell.
-                const max_size = Math.max(0, ...constraint_sizes);
-                const new_size = Math.max(this.default_cell_size, max_size + margin);
-                const delta = new_size - this.cell_size(sizes, offset);
-
-                if (delta !== 0) {
-                    sizes.set(offset, new_size);
-                }
-
-                return delta;
-            }
-
-            // We keep a margin around the content of each cell. This gives space for dragging them
-            // with the pointer.
-            const MARGIN_X = this.default_cell_size * 0.5;
-            const MARGIN_Y = this.default_cell_size * 0.5;
-
-            const delta_x = delta(
-                this.cell_width_constraints,
-                this.cell_width,
-                position.x,
-                MARGIN_X,
-            );
-            const delta_y = delta(
-                this.cell_height_constraints,
-                this.cell_height,
-                position.y,
-                MARGIN_Y,
-            );
-
-            if (delta_x !== 0 || delta_y !== 0) {
-                // Compute how much to adjust the view in order to keep it centred appropriately.
-                const offset = new Offset(
-                    delta_x / 2 * (position.x >= 0 ? -1 : 1),
-                    delta_y / 2 * (position.y >= 0 ? -1 : 1),
-                );
-                view_offset = view_offset.sub(offset);
-                rerender = true;
-            }
-        }
-
-        if (rerender) {
-            // If any of the column or row sizes changed, we need to rerender everything.
-            // First, we reposition the grid and redraw it.
-            this.pan_view(view_offset);
-            // Then, we rerender all of the cells, which will have changed position.
-            this.view_rerender();
-            // Similarly, the focus point may have changed position.
-            if (this.focus_point.class_list.contains("focused")) {
-                // Don't animate the size change, which should happen instantaneously.
-                this.focus_point.class_list.remove("smooth");
-                this.reposition_focus_point(this.focus_position);
-                delay(() => this.focus_point.class_list.add("smooth"));
-            }
-        }
-
-        return rerender;
-    }
-
-    /// Updates the size of the content of a cell. If the size is larger than the maximum of all
-    /// other cells in that column or row, we resize the column or row to fit the content in.
-    /// This means we do not have to resize the text inside a cell, for instance, to make things
-    /// fit.
-    update_cell_size(cell, width, height) {
-        const position = this.view_position(cell);
-
-        const update_size = (constraints, offset, size) => {
-            if (!constraints.has(offset)) {
-                constraints.set(offset, new Map());
-            }
-            constraints.get(offset).set(cell, size);
-        };
-
-        update_size(this.cell_width_constraints, position.x, width);
-        update_size(this.cell_height_constraints, position.y, height);
-
-        // Resize the grid if need be.
-        if (!this.buffer_updates) {
-            this.update_col_row_size(position);
-        }
-    }
-
-    /// Move the focus point to a given position. This will also resize the focus point
-    /// appropriately, so this isn't necessarily an idempotent operation.
-    reposition_focus_point(position, update_focus_position = true) {
-        if (update_focus_position) {
-            // Sometimes, we will want to move the focus point element, but not change its
-            // remembered position, so that when we press a key (e.g. Space, or one of the arrow
-            // keys), the focus point will jump back to where it last was when we used the keyboard.
-            this.focus_position = position;
-        }
-        const offset = this.offset_from_position(position);
-        const height = this.cell_size(this.cell_height, position.y) - CONSTANTS.GRID_BORDER_WIDTH;
-        this.element.query_selector(".focus-point").set_style({
-            left: `${offset.x}px`,
-            top: `${offset.y}px`,
-            // Resize the focus point appropriately for the grid cell.
-            width: `${
-                this.cell_size(this.cell_width, position.x) - CONSTANTS.GRID_BORDER_WIDTH}px`,
-            height: `${height}px`,
-            "padding-top": `${height / 2}px`,
-        });
-    };
-
     /// Returns the cell under the focus point, if the focus point is active and such a cell exists.
     /// Otherwise, returns `null`.
     cell_under_focus_point() {
@@ -5334,41 +3689,6 @@ class UI {
         }
     }
 
-    /// Computes the size of the diagram.
-    diagram_size() {
-        let [width, height] = [0, 0];
-        // Compute the extrema of the diagram.
-        const bounding_rect = this.view_bounding_rect();
-        if (bounding_rect === null) {
-            return Dimensions.zero();
-        }
-        const [[x_min, y_min], [x_max, y_max]] = bounding_rect;
-        // Sum to compute width and height.
-        for (let x = x_min; x <= x_max; ++x) {
-            width += this.cell_size(this.cell_width, x);
-        }
-        for (let y = y_min; y <= y_max; ++y) {
-            height += this.cell_size(this.cell_height, y);
-        }
-        return new Dimensions(width, height);
-    }
-
-    /// Scales the diagram so that it fills the available window size.
-    scale_to_fit() {
-        // Get the available dimensions to work with within the window.
-        const window_width = Math.max(0, document.body.clientWidth - 2 * CONSTANTS.EMBED_PADDING);
-        const window_height = Math.max(0, document.body.clientHeight - 2 * CONSTANTS.EMBED_PADDING);
-
-        // Compute the size of the diagram.
-        const diagram_size = this.diagram_size();
-        const scale = window_width > 0 && window_height > 0 ?
-            Math.log2(Math.min(
-                window_width / diagram_size.width,
-                window_height / diagram_size.height
-            )) : 0;
-        this.pan_view(Offset.zero(), scale);
-    }
-
     /// Returns whether there are any selected vertices.
     selection_contains_vertex() {
         return Array.from(this.selection).some((cell) => cell.is_vertex());
@@ -5391,62 +3711,16 @@ class UI {
     /// Selects specific `cells`. Note that this does *not* deselect any cells that were
     /// already selected. For this, call `deselect()` beforehand.
     select(...cells) {
-        let selection_changed = false;
-        // The selection set is treated immutably, so we duplicate it here to
-        // ensure that existing references to the selection are not modified.
-        this.selection = new Set(this.selection);
-        for (const cell of cells) {
-            if (!this.view_contains_cell(cell)) {
-                // This should not happen in practice, but to avoid bugs, we make sure only to
-                // select cells that exist in the diagram. In the past, the history system has
-                // occasionally had trouble keeping track of which cells to select.
-                continue;
-            }
-            if (!this.selection.has(cell)) {
-                this.selection.add(cell);
-                cell.select();
-                selection_changed = true;
-            }
-        }
-        if (selection_changed) {
-            this.kwiver_sync_runtime_selection_or_throw("ui.selection.select");
-            this.update_focus_tooltip();
-            this.panel.update(this);
-            this.toolbar.update(this);
-            if (this.selection_contains_edge()) {
-                this.panel.element.class_list.remove("hidden");
-            }
-            if (this.selection.size > 0) {
-                this.panel.label_input.parent.class_list.remove("hidden");
-            }
-        }
+        const ids = cells.filter(cell => this.view_contains_cell(cell)).map(cell => cell.kwiver_id);
+        const selected = runtimeFunction("ffi_runtime_select_cells")(runtimeSession(), ids, false);
+        if (!this.render_selection(selected)) throw new Error("Missing selected view");
     }
 
-    /// Deselect a specific `cell`, or deselect all cells if `cell` is null.
     deselect(cell = null) {
-        let selection_changed = false;
-        if (cell === null) {
-            selection_changed = this.selection.size > 0;
-            for (cell of this.selection) {
-                cell.deselect();
-            }
-            this.selection = new Set();
-        } else {
-            // The selection set is treated immutably, so we duplicate it here to
-            // ensure that existing references to the selection are not modified.
-            this.selection = new Set(this.selection);
-            if (this.selection.delete(cell)) {
-                cell.deselect();
-                selection_changed = true;
-            }
-        }
-
-        if (selection_changed) {
-            this.kwiver_sync_runtime_selection_or_throw("ui.selection.deselect");
-        }
-        this.update_focus_tooltip();
-        this.panel.update(this);
-        this.toolbar.update(this);
+        const selected = cell === null
+            ? runtimeFunction("ffi_runtime_select_cells")(runtimeSession(), [], true)
+            : runtimeFunction("ffi_runtime_deselect_cell")(runtimeSession(), cell.kwiver_id);
+        if (!this.render_selection(selected, true)) throw new Error("Missing selected view");
     }
 
     /// Adds a cell to the canvas.
@@ -5665,61 +3939,6 @@ class UI {
         this.update_grid();
     }
 
-    /// Update the grid with respect to the view and size of the window.
-    update_grid() {
-        // Constants for parameters of the grid pattern.
-        // The (average) length of the dashes making up the cell border lines.
-        const DASH_LENGTH = this.default_cell_size / 16;
-
-        const [width, height] = [document.body.offsetWidth, document.body.offsetHeight];
-        const canvas = this.grid;
-        canvas.resize(width, height);
-
-        const scale = 2 ** this.scale;
-
-        const context = canvas.context;
-        // Safari does not reliably resolve currentColor for the canvas context.
-        context.strokeStyle = getComputedStyle(canvas.element).color;
-        context.lineWidth = Math.max(1, CONSTANTS.GRID_BORDER_WIDTH * scale);
-        context.setLineDash([DASH_LENGTH * scale]);
-
-        // We want to centre the horizontal and vertical dashes, so we get little crosses in the
-        // corner of each grid cell. This is best effort: it is perfect when each column and row
-        // is the default size, but otherwise may be imperfect.
-        const dash_offset = -DASH_LENGTH * scale / 2;
-
-        const offset = this.view;
-
-        const [[left_col, left_offset], [top_row, top_offset]] = this.col_row_offset_from_offset(
-            offset.sub(new Offset(width / scale / 2, height / scale / 2))
-        );
-        const [[right_col,], [bottom_row,]] = this.col_row_offset_from_offset(
-            offset.add(new Offset(width / scale / 2, height / scale / 2))
-        );
-
-        // Draw the vertical lines.
-        context.beginPath();
-        for (let col = left_col, x = left_offset - offset.x;
-                col <= right_col; x += this.cell_size(this.cell_width, col++)) {
-            context.moveTo(x * scale + width / 2, 0);
-            context.lineTo(x * scale + width / 2, height);
-        }
-        context.lineDashOffset
-            = offset.y * scale - dash_offset - height % (this.default_cell_size * scale) / 2;
-        context.stroke();
-
-        // Draw the horizontal lines.
-        context.beginPath();
-        for (let row = top_row, y = top_offset - offset.y;
-                row <= bottom_row; y += this.cell_size(this.cell_height, row++)) {
-            context.moveTo(0, y * scale + height / 2);
-            context.lineTo(width, y * scale + height / 2);
-        }
-        context.lineDashOffset
-            = offset.x * scale - dash_offset - width % (this.default_cell_size * scale) / 2;
-        context.stroke();
-    }
-
     switch_theme(theme) {
         if (this.theme === theme) {
             return;
@@ -5749,39 +3968,40 @@ class UI {
             return Number.isInteger(n) ? n : fallback;
         };
 
-        // All arrow styles support labels, shifting, and colour.
-        style.label_position = options.label_position / 100;
-        style.shift = options.offset * CONSTANTS.EDGE_OFFSET_DISTANCE;
+        const geometry = arrow.kwiver_geometry_options = {
+            shape: options.shape === "arc" ? "arc" : "bezier",
+            curve: int_or(options.curve, 0),
+            radius: int_or(options.radius, 3),
+            angle: int_or(options.angle, 0),
+            offset: int_or(options.offset, 0),
+            label_alignment: options.label_alignment ?? "left",
+            label_position: int_or(options.label_position, 50),
+        };
+        const { source, target } = arrow;
+        let endpoints;
+        if (options.style.name === "arrow" && (options.shorten.source || options.shorten.target)) {
+            try { endpoints = arrow.find_endpoints(); } catch { /* No visible interval. */ }
+        }
+        const metrics = runtimeFunction("ffi_runtime_edge_style")(
+            source.origin.x, source.origin.y, target.origin.x, target.origin.y,
+            geometry.shape === "arc", geometry.curve, geometry.radius, geometry.angle,
+            geometry.offset, geometry.label_position, options.shorten.source, options.shorten.target,
+            endpoints?.[0].t ?? 0, endpoints?.[1].t ?? 0,
+        );
+        style.label_position = metrics.label_position;
+        style.shift = metrics.shift;
         // Only the display colour follows the theme; the diagram still exports black.
         style.colour = options.colour.is_not_black() ? options.colour.css() : "currentColor";
 
         switch (options.style.name) {
             case "arrow":
                 style.level = options.level;
-                // `shorten` is interpreted with respect to the arc length of the arrow.
-                const curve = arrow.curve();
-                try {
-                    const [start, end] = arrow.find_endpoints();
-                    const arc_length = curve.arc_length(end.t) - curve.arc_length(start.t);
-                    style.shorten.tail = arc_length * options.shorten.source / 100;
-                    style.shorten.head = arc_length * options.shorten.target / 100;
-                } catch (_) {
-                    // If we can't find the endpoints, the arrow isn't being drawn, so we don't
-                    // need to bother trying to shorten it.
-                }
-
-                // Shape.
-                switch (options.shape) {
-                    case "bezier":
-                        style.shape = CONSTANTS.ARROW_SHAPE.BEZIER;
-                        style.curve = options.curve * CONSTANTS.CURVE_HEIGHT * 2;
-                        break;
-                    case "arc":
-                        style.shape = CONSTANTS.ARROW_SHAPE.ARC;
-                        const radius = [2, 3, 4][Math.floor(Math.abs(options.radius) / 2)];
-                        style.curve = radius * Math.sign(options.radius) * CONSTANTS.LOOP_HEIGHT;
-                        style.angle = deg_to_rad(options.angle);
-                        break;
+                style.shorten.tail = metrics.tail;
+                style.shorten.head = metrics.head;
+                style.curve = metrics.curve;
+                if (geometry.shape === "arc") {
+                    style.shape = CONSTANTS.ARROW_SHAPE.ARC;
+                    style.angle = metrics.angle;
                 }
 
                 // Body style.
@@ -5877,18 +4097,6 @@ class UI {
                 style.tails = CONSTANTS.ARROW_HEAD_STYLE.CORNER_INVERSE;
                 break;
         }
-
-        arrow.kwiver_geometry_options = {
-            shape: options.shape === "arc" ? "arc" : "bezier",
-            curve: int_or(options.curve, 0),
-            radius: int_or(options.radius, 3),
-            angle: int_or(options.angle, 0),
-            offset: int_or(options.offset, 0),
-            label_alignment: typeof options.label_alignment === "string"
-                ? options.label_alignment
-                : "left",
-            label_position: int_or(options.label_position, 50),
-        };
 
         return style;
     }
@@ -6011,1224 +4219,6 @@ class UI {
         }
     }
 }
-
-/// The history system (i.e. undo and redo).
-class History {
-    constructor() {
-        // A list of all actions taken by the user.
-        // Each "action" actually comprises a list of atomic actions.
-        this.actions = [];
-
-        // The index after the last taken action (usually equal to `this.actions.length`).
-        // `0` therefore signifies that no action has been taken (or we've reverted history
-        // to that point).
-        this.present = 0;
-
-        // We keep track of the state of the editor at the various points in history, e.g. the
-        // selection.
-        this.states = [new History.State(new Set(), Position.zero())];
-
-        // We allow history events to be collapsed if two consecutive events have the same
-        // (elementwise) `collapse` array. This tracks the previous one.
-        this.collapse = null;
-    }
-
-    /// Add a reversible event to the history. Its effect will not be invoked (i.e. one should
-    /// effect the action separately) unless `invoke` is `true`, as actions added to the history
-    /// are often composites of individual actions that should not be performed atomically in
-    /// real-time.
-    add(ui, actions, invoke = false, selection = ui.selection) {
-        for (const action of actions) {
-            if (
-                (action?.kind === "create" || action?.kind === "delete")
-                && !Array.isArray(action.kwiver_records)
-            ) {
-                action.kwiver_records = ui.kwiver_history_capture_records(
-                    action.cells,
-                    "history.add." + action.kind,
-                );
-            }
-        }
-
-        // Append a new history event.
-        // If there are future actions, clear them. (Our history only forms a list, not a tree.)
-        this.states.splice(this.present + 1, this.actions.length - this.present);
-        // Update the current state, so that if we undo to it, we restore the exact
-        // state we had before making the action.
-        const state = new History.State(selection, ui.focus_position);
-        this.states[this.present] = state;
-        this.actions.splice(this.present, this.actions.length - this.present);
-        this.actions.push(actions);
-
-        if (invoke) {
-            this.redo(ui);
-        } else {
-            ui.autosave_diagram();
-            ++this.present;
-        }
-
-        this.states.push(state);
-        this.collapse = null;
-        if (!ui.kwiver_history_flush(this.present, "ui.history.add")) {
-            throw new Error("[kwiver-only] ui.history.add: flush failed");
-        }
-
-        // Update the history toolbar buttons (e.g. enabling Redo).
-        ui.toolbar.update(ui);
-    }
-
-    /// Add a collapsible history event. This allows the last event to be modified later,
-    /// replacing the history state.
-    add_collapsible(ui, collapse, event, invoke = false) {
-        this.add(ui, event, invoke);
-        this.collapse = collapse;
-    }
-
-    /// Get the previous array of actions, if `collapse` matches `this.collapse`.
-    get_collapsible_actions(collapse) {
-        if (this.collapse !== null && collapse !== null
-            && collapse.length === this.collapse.length
-            && collapse.every((_, i) => collapse[i] === this.collapse[i]))
-        {
-            return this.actions[this.present - 1];
-        } else {
-            return null;
-        }
-    }
-
-    /// Adds a new history event, or collapses it into the previous event if the two match.
-    add_or_modify_previous(ui, collapse, new_actions) {
-        const actions = this.get_collapsible_actions(collapse);
-        if (actions !== null) {
-            // If the previous history event was to modify the property `kind`, then we're just
-            // going to modify that event rather than add a new one.
-            let unchanged = true;
-            outer: for (const action of actions) {
-                // We require that each `kind` in `new_actions` is unique.
-                for (const new_action of new_actions) {
-                    if (action.kind === new_action.kind) {
-                        // Modify the `to` field of each property modification.
-                        action[`${new_action.kind}s`].forEach((modification) => {
-                            modification.to = new_action.value;
-                            if (modification.to !== modification.from) {
-                                unchanged = false;
-                            }
-                        });
-                        continue outer;
-                    }
-                }
-            }
-            // Invoke the new property changes immediately.
-            this.effect(ui, actions, false);
-            if (unchanged) {
-                this.pop(ui);
-            }
-            ui.autosave_diagram();
-        } else {
-            // If this is the start of our property modification, we need to add a new history
-            // event.
-            this.add_collapsible(ui, collapse, new_actions.map((new_action) => ({
-                kind: new_action.kind,
-                [`${new_action.kind}s`]: new_action.cells,
-            })), true);
-        }
-    }
-
-    /// Make the last action permanent, preventing it from being collapsed.
-    permanentise() {
-        this.collapse = null;
-    }
-
-    /// Pop the last event from the history. Assumes that `this.present === this.actions.length`.
-    pop(ui) {
-        --this.present;
-        this.permanentise();
-        this.states.splice(this.present + 1, 1);
-        this.actions.splice(this.present, 1);
-        if (!ui.kwiver_history_flush(this.present, "ui.history.pop")) {
-            throw new Error("[kwiver-only] ui.history.pop: flush failed");
-        }
-    }
-
-    /// Trigger an action. Returns whether the panel should be updated after the action.
-    effect(ui, actions, reverse) {
-        const order = Array.from(actions);
-
-        // We need to iterate these in reverse order if `reverse` so that interacting actions
-        // get executed in the correct order relative to one another.
-        if (reverse) {
-            order.reverse();
-        }
-
-        // Whether to call `Panel.update` after triggering the events.
-        let update_panel = false;
-        // Whether to call `ColourPicker.update_diagram_colours` after triggering the events.
-        let update_colours = false;
-
-        const kwiver_fail = (context, detail = "") => {
-            const message = detail === "" ? context : context + ": " + detail;
-            throw new Error("[kwiver-only] " + message);
-        };
-
-        const kwiver_runtime_cells = (context) => {
-            const runtime_by_id = ui.kwiver_runtime_cells_by_id();
-            if (runtime_by_id === null) {
-                kwiver_fail(context, "runtime snapshot unavailable");
-            }
-            return runtime_by_id;
-        };
-
-        const kwiver_apply_runtime_cell = (
-            context,
-            cell,
-            runtime_cell,
-            render = false,
-            sync_position_index = true,
-            render_label = true,
-        ) => UI.kwiver_apply_runtime_cell_snapshot(
-            ui,
-            cell,
-            runtime_cell,
-            context,
-            render,
-            sync_position_index,
-            render_label,
-        );
-
-        const kwiver_apply_runtime_edge = (
-            context,
-            edge,
-            runtime_edge,
-            render = false,
-        ) => UI.kwiver_apply_runtime_cell_snapshot(ui, edge, runtime_edge, context, render, true, false);
-
-        const kwiver_clone_style = (style) => ({
-            name: typeof style?.name === "string" ? style.name : "arrow",
-            tail: {
-                name: typeof style?.tail?.name === "string" ? style.tail.name : "none",
-                side: typeof style?.tail?.side === "string" ? style.tail.side : "",
-            },
-            body: {
-                name: typeof style?.body?.name === "string" ? style.body.name : "cell",
-                side: typeof style?.body?.side === "string" ? style.body.side : "",
-            },
-            head: {
-                name: typeof style?.head?.name === "string"
-                    ? style.head.name
-                    : "arrowhead",
-                side: typeof style?.head?.side === "string" ? style.head.side : "",
-            },
-        });
-
-        const kwiver_flip_side = (side) => side === "top"
-            ? "bottom"
-            : side === "bottom"
-                ? "top"
-                : side;
-
-        const kwiver_flip_label_alignment = (alignment) => alignment === "left"
-            ? "right"
-            : alignment === "right"
-                ? "left"
-                : alignment;
-
-        const kwiver_expected_edge_transform = (
-            edge,
-            runtime_before_by_id,
-            reverse_edge,
-            flip_arrow,
-        ) => {
-            const runtime_edge = ui.kwiver_runtime_edge_snapshot(edge, runtime_before_by_id);
-            const runtime_options = ui.kwiver_runtime_edge_options(edge, runtime_before_by_id);
-            const source_id = Number(runtime_edge?.source_id);
-            const target_id = Number(runtime_edge?.target_id);
-            if (
-                runtime_edge === null
-                || runtime_options === null
-                || !Number.isInteger(source_id)
-                || !Number.isInteger(target_id)
-            ) {
-                return null;
-            }
-
-            const is_loop = source_id === target_id;
-            const expected = {
-                source_id: reverse_edge ? target_id : source_id,
-                target_id: reverse_edge ? source_id : target_id,
-                label_alignment: kwiver_flip_label_alignment(runtime_options.label_alignment),
-                offset: Number(runtime_options.offset),
-                curve: Number(runtime_options.curve),
-                radius: Number(runtime_options.radius),
-                angle: Number(runtime_options.angle),
-                style: kwiver_clone_style(runtime_options.style),
-            };
-
-            if (reverse_edge && is_loop) {
-                expected.angle = mod(expected.angle + 360, 360) - 180;
-            }
-
-            if (flip_arrow) {
-                expected.offset = -expected.offset;
-                expected.curve = -expected.curve;
-                if (is_loop) {
-                    expected.radius = -expected.radius;
-                }
-                if (expected.style.name === "arrow") {
-                    if (["hook", "coil"].includes(expected.style.tail.name)) {
-                        expected.style.tail.side = kwiver_flip_side(expected.style.tail.side);
-                    }
-                    if (expected.style.head.name === "harpoon") {
-                        expected.style.head.side = kwiver_flip_side(expected.style.head.side);
-                    }
-                }
-            }
-
-            return expected;
-        };
-
-        const kwiver_apply_edge_transform = (
-            context,
-            action_cells,
-            dispatch_transform,
-            reverse_edge,
-            flip_arrow,
-            rendered_cells,
-        ) => {
-            const source_cells = action_cells instanceof Set || Array.isArray(action_cells)
-                ? Array.from(action_cells)
-                : [];
-            const edge_cells = source_cells.filter((cell) => cell.is_edge());
-            if (edge_cells.length === 0) {
-                return;
-            }
-
-            const runtime_before_by_id = kwiver_runtime_cells(context + ".before");
-            const envelope = dispatch_transform(action_cells);
-            if (envelope === null) {
-                kwiver_fail(context, "dispatch failed");
-            }
-
-            const runtime_by_id = kwiver_runtime_cells(context);
-
-            for (const edge of edge_cells) {
-                if (!Number.isInteger(edge.kwiver_id)) {
-                    kwiver_fail(context, "edge missing kwiver id");
-                }
-
-                const expected = kwiver_expected_edge_transform(
-                    edge,
-                    runtime_before_by_id,
-                    reverse_edge,
-                    flip_arrow,
-                );
-                if (expected === null) {
-                    kwiver_fail(context, "expected transform snapshot invalid");
-                }
-
-                const runtime_edge = runtime_by_id.get(edge.kwiver_id);
-                const source_id = Number(runtime_edge?.source_id);
-                const target_id = Number(runtime_edge?.target_id);
-                const runtime_alignment = runtime_edge?.options?.label_alignment;
-                const runtime_offset = Number(runtime_edge?.options?.offset);
-                const runtime_curve = Number(runtime_edge?.options?.curve);
-                const runtime_radius = Number(runtime_edge?.options?.radius);
-                const runtime_angle = Number(runtime_edge?.options?.angle);
-                const runtime_style = UI.kwiver_style_from_runtime(
-                    runtime_edge?.options?.style,
-                );
-                if (
-                    !runtime_edge
-                    || runtime_edge.kind !== "edge"
-                    || !Number.isInteger(source_id)
-                    || !Number.isInteger(target_id)
-                    || typeof runtime_alignment !== "string"
-                    || !Number.isInteger(runtime_offset)
-                    || !Number.isInteger(runtime_curve)
-                    || !Number.isInteger(runtime_radius)
-                    || !Number.isInteger(runtime_angle)
-                    || runtime_style === null
-                ) {
-                    kwiver_fail(context, "runtime edge transform snapshot invalid");
-                }
-
-                if (
-                    source_id !== expected.source_id
-                    || target_id !== expected.target_id
-                    || runtime_alignment !== expected.label_alignment
-                    || runtime_offset !== expected.offset
-                    || runtime_curve !== expected.curve
-                    || runtime_radius !== expected.radius
-                    || runtime_angle !== expected.angle
-                    || !UI.kwiver_edge_styles_equal(runtime_style, expected.style)
-                ) {
-                    kwiver_fail(context, "runtime edge transform mismatch");
-                }
-
-                kwiver_apply_runtime_edge(context, edge, runtime_edge, false);
-                rendered_cells.add(edge);
-            }
-
-            if (!ui.kwiver_apply_runtime_selection_from_envelope(envelope)) {
-                kwiver_fail(context, "selection sync failed");
-            }
-        };
-        for (const action of order) {
-            let kind = action.kind;
-            if (reverse) {
-                // Actions either have corresponding inverse actions or are self-inverse.
-                kind = {
-                    create: "delete",
-                    delete: "create",
-                    // Self-inverse actions will be automatically preserved.
-                }[kind] || kind;
-            }
-            // Self-inverse actions often work by inverting `from`/`to`.
-            const [from, to] = !reverse ? ["from", "to"] : ["to", "from"];
-            // Actions will often require cells to be rendered transitively.
-            const cells = new Set();
-            switch (kind) {
-                case "move": {
-                    if (action.displacements.length === 0) {
-                        break;
-                    }
-
-                    const move_envelope = ui.kwiver_history_move(action.displacements, to);
-                    if (move_envelope === null) {
-                        kwiver_fail("history.move", "dispatch failed");
-                    }
-
-                    const runtime_by_id = kwiver_runtime_cells("history.move");
-                    for (const displacement of action.displacements) {
-                        const runtime_vertex = runtime_by_id.get(displacement.vertex.kwiver_id);
-                        const x = Number(runtime_vertex?.x);
-                        const y = Number(runtime_vertex?.y);
-                        if (
-                            !runtime_vertex
-                            || runtime_vertex.kind !== "vertex"
-                            || !Number.isInteger(x)
-                            || !Number.isInteger(y)
-                        ) {
-                            kwiver_fail("history.move", "runtime vertex snapshot invalid");
-                        }
-                        if (x !== displacement[to].x || y !== displacement[to].y) {
-                            kwiver_fail("history.move", "runtime vertex position mismatch");
-                        }
-                    }
-
-                    for (const displacement of action.displacements) {
-                        ui.positions.delete(`${displacement[from]}`);
-                    }
-                    for (const displacement of action.displacements) {
-                        const runtime_vertex = runtime_by_id.get(displacement.vertex.kwiver_id);
-                        kwiver_apply_runtime_cell(
-                            "history.move",
-                            displacement.vertex,
-                            runtime_vertex,
-                            false,
-                            false,
-                            false,
-                        );
-                        ui.positions.set(
-                            `${displacement.vertex.position}`,
-                            displacement.vertex,
-                        );
-                        cells.add(displacement.vertex);
-                    }
-                    if (ui.update_col_row_size(...action.displacements.map(
-                        (displacement) => displacement[from])
-                    )) {
-                        cells.clear();
-                    }
-                    if (!ui.kwiver_apply_runtime_selection_from_envelope(move_envelope)) {
-                        kwiver_fail("history.move", "selection sync failed");
-                    }
-                    break;
-                }
-                case "create": {
-                    const create_records = Array.isArray(action.kwiver_records)
-                        ? action.kwiver_records
-                        : action.cells;
-                    const create_count = create_records instanceof Set
-                        ? create_records.size
-                        : Array.isArray(create_records)
-                            ? create_records.length
-                            : 0;
-                    if (create_count > 0) {
-                        const create_result = ui.kwiver_history_create(create_records);
-                        if (create_result === null) {
-                            kwiver_fail("history.create", "dispatch failed");
-                        }
-
-                        for (const cell of create_result.ordered) {
-                            if (!ui.view_contains_cell(cell)) {
-                                ui.add_cell(cell);
-                            }
-                            cells.add(cell);
-                        }
-
-                        if (!ui.kwiver_apply_runtime_selection(create_result.selection)) {
-                            kwiver_fail("history.create", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "delete": {
-                    if (!Array.isArray(action.kwiver_records)) {
-                        action.kwiver_records = ui.kwiver_history_capture_records(
-                            action.cells,
-                            "history.delete.capture",
-                        );
-                    }
-                    const delete_count = action.cells instanceof Set
-                        ? action.cells.size
-                        : Array.isArray(action.cells)
-                            ? action.cells.length
-                            : 0;
-                    if (delete_count === 0) {
-                        update_panel = true;
-                        break;
-                    }
-
-                    const delete_envelope = ui.kwiver_history_delete(
-                        action.cells,
-                        this.present + 1,
-                    );
-                    if (delete_envelope === null) {
-                        kwiver_fail("history.delete", "dispatch failed");
-                    }
-
-                    const runtime_by_id = kwiver_runtime_cells("history.delete");
-                    for (const cell of action.cells) {
-                        if (!Number.isInteger(cell.kwiver_id)) {
-                            kwiver_fail("history.delete", "cell missing kwiver id");
-                        }
-                        if (runtime_by_id.has(cell.kwiver_id)) {
-                            kwiver_fail("history.delete", "runtime still contains deleted cell");
-                        }
-                    }
-
-                    const runtime_ids = new Set(runtime_by_id.keys());
-                    const to_remove = [];
-                    for (const cell of ui.view_all_cells()) {
-                        if (
-                            Number.isInteger(cell.kwiver_id)
-                            && !runtime_ids.has(cell.kwiver_id)
-                        ) {
-                            to_remove.push(cell);
-                        }
-                    }
-                    to_remove.sort((a, b) => b.kwiver_render_level() - a.kwiver_render_level());
-                    for (const cell of to_remove) {
-                        if (ui.view_contains_cell(cell)) {
-                            ui.remove_cell(cell);
-                        }
-                    }
-                    if (!ui.kwiver_apply_runtime_selection_from_envelope(delete_envelope)) {
-                        kwiver_fail("history.delete", "selection sync failed");
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "label": {
-                    if (action.labels.length === 0) {
-                        break;
-                    }
-
-                    const label_envelope = ui.kwiver_history_set_label(action.labels, to);
-                    if (label_envelope === null) {
-                        kwiver_fail("history.label", "dispatch failed");
-                    }
-
-                    const runtime_by_id = kwiver_runtime_cells("history.label");
-                    for (const label of action.labels) {
-                        const runtime_cell = runtime_by_id.get(label.cell.kwiver_id);
-                        if (!runtime_cell || typeof runtime_cell.label !== "string") {
-                            kwiver_fail("history.label", "runtime label snapshot invalid");
-                        }
-                        if (runtime_cell.label !== label[to]) {
-                            kwiver_fail("history.label", "runtime label mismatch");
-                        }
-                        kwiver_apply_runtime_cell(
-                            "history.label",
-                            label.cell,
-                            runtime_cell,
-                            false,
-                        );
-                        cells.add(label.cell);
-                    }
-                    if (!ui.kwiver_apply_runtime_selection_from_envelope(label_envelope)) {
-                        kwiver_fail("history.label", "selection sync failed");
-                    }
-                    break;
-                }
-                case "label_colour": {
-                    if (action.label_colours.length > 0) {
-                        const label_colour_envelope = ui.kwiver_history_set_label_colour(
-                            action.label_colours,
-                            to,
-                        );
-                        if (label_colour_envelope === null) {
-                            kwiver_fail("history.label_colour", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.label_colour");
-                        for (const label_colour of action.label_colours) {
-                            const runtime_cell = runtime_by_id.get(label_colour.cell.kwiver_id);
-                            const runtime_colour_raw = runtime_cell?.label_colour;
-                            if (
-                                !runtime_cell
-                                || UI.kwiver_colour_from_runtime(runtime_colour_raw) === null
-                            ) {
-                                kwiver_fail("history.label_colour", "runtime label colour snapshot invalid");
-                            }
-                            if (!UI.kwiver_colour_equals(runtime_colour_raw, label_colour[to])) {
-                                kwiver_fail("history.label_colour", "runtime label colour mismatch");
-                            }
-                            kwiver_apply_runtime_cell(
-                                "history.label_colour",
-                                label_colour.cell,
-                                runtime_cell,
-                                false,
-                            );
-                            cells.add(label_colour.cell);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(label_colour_envelope)) {
-                            kwiver_fail("history.label_colour", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    update_colours = true;
-                    break;
-                }
-                case "label_alignment": {
-                    if (action.alignments.length > 0) {
-                        const alignment_envelope = ui.kwiver_history_set_edge_label_alignment(
-                            action.alignments,
-                            to,
-                        );
-                        if (alignment_envelope === null) {
-                            kwiver_fail("history.label_alignment", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.label_alignment");
-                        for (const alignment of action.alignments) {
-                            const runtime_edge = runtime_by_id.get(alignment.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.label_alignment", "runtime alignment snapshot invalid");
-                            }
-                            if (runtime_options.label_alignment !== alignment[to]) {
-                                kwiver_fail("history.label_alignment", "runtime alignment mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.label_alignment",
-                                alignment.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(alignment.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(alignment_envelope)) {
-                            kwiver_fail("history.label_alignment", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "label_position": {
-                    if (action.label_positions.length > 0) {
-                        const label_position_envelope = ui.kwiver_history_set_edge_label_position(
-                            action.label_positions,
-                            to,
-                        );
-                        if (label_position_envelope === null) {
-                            kwiver_fail("history.label_position", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.label_position");
-                        for (const label_position of action.label_positions) {
-                            const runtime_edge = runtime_by_id.get(label_position.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.label_position", "runtime label position snapshot invalid");
-                            }
-                            if (runtime_options.label_position !== Number(label_position[to])) {
-                                kwiver_fail("history.label_position", "runtime label position mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.label_position",
-                                label_position.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(label_position.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(label_position_envelope)) {
-                            kwiver_fail("history.label_position", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "offset": {
-                    if (action.offsets.length > 0) {
-                        const offset_envelope = ui.kwiver_history_set_edge_offset(action.offsets, to);
-                        if (offset_envelope === null) {
-                            kwiver_fail("history.offset", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.offset");
-                        for (const offset of action.offsets) {
-                            const runtime_edge = runtime_by_id.get(offset.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.offset", "runtime offset snapshot invalid");
-                            }
-                            if (runtime_options.offset !== Number(offset[to])) {
-                                kwiver_fail("history.offset", "runtime offset mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.offset",
-                                offset.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(offset.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(offset_envelope)) {
-                            kwiver_fail("history.offset", "selection sync failed");
-                        }
-                }
-                    update_panel = true;
-                    break;
-                }
-                case "curve": {
-                    const runtime_by_id = kwiver_runtime_cells("history.curve.applicable");
-                    const curve_applicable = action.curves.filter((curve) => {
-                        return ui.kwiver_runtime_edge_is_loop(curve.edge, runtime_by_id) === false;
-                    });
-                    if (curve_applicable.length > 0) {
-                        const curve_envelope = ui.kwiver_history_set_edge_curve(action.curves, to);
-                        if (curve_envelope === null) {
-                            kwiver_fail("history.curve", "dispatch failed");
-                        }
-
-                        const runtime_after_by_id = kwiver_runtime_cells("history.curve");
-                        for (const curve of curve_applicable) {
-                            const runtime_edge = runtime_after_by_id.get(curve.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.curve", "runtime curve snapshot invalid");
-                            }
-                            if (runtime_options.curve !== Number(curve[to])) {
-                                kwiver_fail("history.curve", "runtime curve mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.curve",
-                                curve.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(curve.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(curve_envelope)) {
-                            kwiver_fail("history.curve", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "radius": {
-                    const runtime_by_id = kwiver_runtime_cells("history.radius.applicable");
-                    const radius_applicable = action.radiuss.filter((radius) => {
-                        return ui.kwiver_runtime_edge_is_loop(radius.edge, runtime_by_id) === true;
-                    });
-                    if (radius_applicable.length > 0) {
-                        const radius_envelope = ui.kwiver_history_set_edge_radius(action.radiuss, to);
-                        if (radius_envelope === null) {
-                            kwiver_fail("history.radius", "dispatch failed");
-                        }
-
-                        const runtime_after_by_id = kwiver_runtime_cells("history.radius");
-                        for (const radius of radius_applicable) {
-                            const runtime_edge = runtime_after_by_id.get(radius.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.radius", "runtime radius snapshot invalid");
-                            }
-                            if (runtime_options.radius !== Number(radius[to])) {
-                                kwiver_fail("history.radius", "runtime radius mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.radius",
-                                radius.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(radius.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(radius_envelope)) {
-                            kwiver_fail("history.radius", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "angle": {
-                    const runtime_by_id = kwiver_runtime_cells("history.angle.applicable");
-                    const angle_applicable = action.angles.filter((angle) => {
-                        return ui.kwiver_runtime_edge_is_loop(angle.edge, runtime_by_id) === true;
-                    });
-                    if (angle_applicable.length > 0) {
-                        const angle_envelope = ui.kwiver_history_set_edge_angle(action.angles, to);
-                        if (angle_envelope === null) {
-                            kwiver_fail("history.angle", "dispatch failed");
-                        }
-
-                        const runtime_after_by_id = kwiver_runtime_cells("history.angle");
-                        for (const angle of angle_applicable) {
-                            const runtime_edge = runtime_after_by_id.get(angle.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.angle", "runtime angle snapshot invalid");
-                            }
-                            if (runtime_options.angle !== Number(angle[to])) {
-                                kwiver_fail("history.angle", "runtime angle mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.angle",
-                                angle.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(angle.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(angle_envelope)) {
-                            kwiver_fail("history.angle", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "length": {
-                    if (action.lengths.length > 0) {
-                        const length_envelope = ui.kwiver_history_set_edge_length(action.lengths, to);
-                        if (length_envelope === null) {
-                            kwiver_fail("history.length", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.length");
-                        for (const length of action.lengths) {
-                            const runtime_edge = runtime_by_id.get(length.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            const source = runtime_options?.shorten.source;
-                            const target = runtime_options?.shorten.target;
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.length", "runtime shorten snapshot invalid");
-                            }
-
-                            const expected = length[to];
-                            if (!Array.isArray(expected) || expected.length < 2) {
-                                kwiver_fail("history.length", "invalid expected shorten payload");
-                            }
-                            const expected_source = Number(expected[0]);
-                            const expected_target = Number(expected[1]);
-                            if (
-                                !Number.isInteger(expected_source)
-                                || !Number.isInteger(expected_target)
-                            ) {
-                                kwiver_fail("history.length", "invalid expected shorten values");
-                            }
-                            if (source !== expected_source || target !== 100 - expected_target) {
-                                kwiver_fail("history.length", "runtime shorten mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.length",
-                                length.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(length.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(length_envelope)) {
-                            kwiver_fail("history.length", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "reverse": {
-                    kwiver_apply_edge_transform(
-                        "history.reverse",
-                        action.cells,
-                        (action_cells) => ui.kwiver_history_reverse(action_cells),
-                        true,
-                        true,
-                        cells,
-                    );
-                    update_panel = true;
-                    break;
-                }
-                case "flip": {
-                    kwiver_apply_edge_transform(
-                        "history.flip",
-                        action.cells,
-                        (action_cells) => ui.kwiver_history_flip(action_cells),
-                        false,
-                        true,
-                        cells,
-                    );
-                    update_panel = true;
-                    break;
-                }
-                case "flip labels": {
-                    kwiver_apply_edge_transform(
-                        "history.flip_labels",
-                        action.cells,
-                        (action_cells) => ui.kwiver_history_flip_labels(action_cells),
-                        false,
-                        false,
-                        cells,
-                    );
-                    update_panel = true;
-                    break;
-                }
-                case "level": {
-                    if (action.levels.length > 0) {
-                        const level_envelope = ui.kwiver_history_set_edge_level(action.levels, to);
-                        if (level_envelope === null) {
-                            kwiver_fail("history.level", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.level");
-                        for (const level of action.levels) {
-                            const runtime_edge = runtime_by_id.get(level.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.level", "runtime level snapshot invalid");
-                            }
-                            if (runtime_options.level !== Number(level[to])) {
-                                kwiver_fail("history.level", "runtime level mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.level",
-                                level.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(level.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(level_envelope)) {
-                            kwiver_fail("history.level", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "style": {
-                    if (action.styles.length > 0) {
-                        const style_envelope = ui.kwiver_history_set_edge_style(action.styles, to);
-                        if (style_envelope === null) {
-                            kwiver_fail("history.style", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.style");
-                        for (const style of action.styles) {
-                            const runtime_edge = runtime_by_id.get(style.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.style", "runtime style snapshot invalid");
-                            }
-
-                            const expected_style = UI.kwiver_style_from_runtime(
-                                style[to],
-                            );
-                            if (
-                                expected_style === null
-                                || !UI.kwiver_edge_styles_equal(runtime_options.style, expected_style)
-                            ) {
-                                kwiver_fail("history.style", "runtime style mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.style",
-                                style.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(style.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(style_envelope)) {
-                            kwiver_fail("history.style", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-                case "connect": {
-                    ui.kwiver_apply_connect_action(action, to, "history.connect", false);
-                    cells.add(action.edge);
-                    update_panel = true;
-                    break;
-                }
-                case "colour": {
-                    if (action.colours.length > 0) {
-                        const colour_envelope = ui.kwiver_history_set_edge_colour(action.colours, to);
-                        if (colour_envelope === null) {
-                            kwiver_fail("history.colour", "dispatch failed");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.colour");
-                        for (const colour_change of action.colours) {
-                            const runtime_edge = runtime_by_id.get(colour_change.edge.kwiver_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.colour", "runtime colour snapshot invalid");
-                            }
-                            if (!UI.kwiver_js_colours_equal(runtime_options.colour, colour_change[to])) {
-                                kwiver_fail("history.colour", "runtime colour mismatch");
-                            }
-                            kwiver_apply_runtime_edge(
-                                "history.colour",
-                                colour_change.edge,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(colour_change.edge);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(colour_envelope)) {
-                            kwiver_fail("history.colour", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    update_colours = true;
-                    break;
-                }
-                case "edge_alignment": {
-                    const edge_alignment_count = action.cells instanceof Set
-                        ? action.cells.size
-                        : Array.isArray(action.cells)
-                            ? action.cells.length
-                            : 0;
-                    if (edge_alignment_count > 0) {
-                        const runtime_before_by_id = kwiver_runtime_cells("history.edge_alignment.before");
-                        const edge_alignment_envelope = ui.kwiver_history_set_edge_alignment(
-                            action.cells,
-                            action.end,
-                        );
-                        if (edge_alignment_envelope === null) {
-                            kwiver_fail("history.edge_alignment", "dispatch failed");
-                        }
-
-                        if (action.end !== "source" && action.end !== "target") {
-                            kwiver_fail("history.edge_alignment", "invalid alignment end");
-                        }
-
-                        const runtime_by_id = kwiver_runtime_cells("history.edge_alignment");
-                        for (const cell of action.cells) {
-                            const runtime_edge = runtime_by_id.get(cell.kwiver_id);
-                            const runtime_before_options =
-                                ui.kwiver_runtime_edge_options(cell, runtime_before_by_id);
-                            const runtime_options =
-                                UI.kwiver_edge_options_from_runtime(runtime_edge?.options);
-                            const runtime_alignment =
-                                runtime_options?.edge_alignment?.[action.end];
-                            if (
-                                !runtime_edge
-                                || runtime_edge.kind !== "edge"
-                                || runtime_before_options === null
-                                || runtime_options === null
-                            ) {
-                                kwiver_fail("history.edge_alignment", "runtime alignment snapshot invalid");
-                            }
-
-                            const expected_alignment =
-                                !Boolean(runtime_before_options.edge_alignment[action.end]);
-                            if (runtime_alignment !== expected_alignment) {
-                                kwiver_fail("history.edge_alignment", "runtime alignment mismatch");
-                            }
-
-                            kwiver_apply_runtime_edge(
-                                "history.edge_alignment",
-                                cell,
-                                runtime_edge,
-                                false,
-                            );
-                            cells.add(cell);
-                        }
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(edge_alignment_envelope)) {
-                            kwiver_fail("history.edge_alignment", "selection sync failed");
-                        }
-                    }
-                    update_panel = true;
-                    break;
-                }
-            }
-            let render_cells = null;
-            const render_root_count = cells instanceof Set
-                ? cells.size
-                : Array.isArray(cells)
-                    ? cells.length
-                    : 0;
-            if (render_root_count > 0) {
-                render_cells = ui.kwiver_require_runtime_transitive_dependency_cells(
-                    cells,
-                    false,
-                    "ui.history.render.dependencies",
-                );
-            } else {
-                render_cells = new Set();
-            }
-            if (render_cells.size > 0) {
-                const runtime_by_id = kwiver_runtime_cells("ui.history.render.apply");
-                for (const cell of render_cells) {
-                    if (!cell.is_edge()) {
-                        continue;
-                    }
-                    const runtime_cell = runtime_by_id.get(cell.kwiver_id);
-                    kwiver_apply_runtime_edge(
-                        "ui.history.render.apply",
-                        cell,
-                        runtime_cell,
-                        false,
-                    );
-                }
-            }
-            for (const cell of render_cells) {
-                cell.render(ui);
-            }
-        }
-
-        if (update_panel) {
-            ui.panel.update(ui);
-            ui.panel.hide_if_unselected(ui);
-        }
-        if (update_colours) {
-            ui.colour_picker.update_diagram_colours(ui);
-        }
-        // Though we have already updated the `panel` if `update_panel`, `undo` and
-        // `redo` may want to update the panel again, if they change which cells are
-        // selected, so we pass this flag on.
-        return update_panel;
-    }
-
-    undo(ui) {
-        if (this.present > 0) {
-            --this.present;
-            this.permanentise();
-
-            // Trigger the reverse of the previous action.
-            const update_panel = this.effect(ui, this.actions[this.present], true);
-            ui.deselect();
-            const state = this.states[this.present];
-            ui.select(...state.selection);
-            ui.focus_point.class_list.remove("revealed");
-            ui.reposition_focus_point(state.focus_position);
-            if (update_panel) {
-                ui.panel.update(ui);
-                ui.panel.hide_if_unselected(ui);
-            }
-
-            ui.toolbar.update(ui);
-            ui.autosave_diagram();
-
-            return true;
-        }
-
-        return false;
-    }
-
-    redo(ui) {
-        if (this.present < this.actions.length) {
-            // Trigger the next action.
-            const update_panel = this.effect(ui, this.actions[this.present], false);
-
-            ++this.present;
-            this.permanentise();
-            // If we're immediately invoking `redo`, then the selection has not
-            // been recorded yet, in which case the current selection is correct.
-            if (this.present < this.states.length) {
-                ui.deselect();
-                const state = this.states[this.present];
-                ui.select(...state.selection);
-                ui.focus_point.class_list.remove("revealed");
-                ui.reposition_focus_point(state.focus_position);
-            }
-            if (update_panel) {
-                ui.panel.update(ui);
-                ui.panel.hide_if_unselected(ui);
-            }
-
-            ui.toolbar.update(ui);
-            ui.autosave_diagram();
-
-            return true;
-        }
-
-        return false;
-    }
-}
-
-/// The data tracked and restored by the history system.
-History.State = class {
-    constructor(selection, focus_position) {
-        // We keep track of cell selection between events to conserve it as expected.
-        this.selection = selection;
-
-        // We also keep track of the position of the focus point for keyboard use.
-        this.focus_position = focus_position;
-    }
-};
 
 /// A panel for editing cell data.
 class Panel {
@@ -10631,7 +7621,7 @@ class Toolbar {
 
         enable_if("undo", ui.in_mode(UIMode.KeyMove, ...default_pan) && ui.history.present !== 0);
         enable_if("redo", ui.in_mode(UIMode.KeyMove, ...default_pan)
-            && ui.history.present < ui.history.actions.length);
+            && ui.history.present < ui.history.length);
         enable_if("select-all",
             ui.in_mode(...default_pan) && selection_state.can_select_all);
         enable_if("select-connected",
@@ -10894,13 +7884,7 @@ class ColourPicker {
             if (runtime_label_colour === null) {
                 throw new Error("[kwiver-only] ui.colour_picker: runtime label colour snapshot invalid");
             }
-            if (!UI.kwiver_js_colours_equal(runtime_label_colour, colour)) {
-                label_colour_cells.push({
-                    cell,
-                    from: runtime_label_colour,
-                    to: colour,
-                });
-            }
+            label_colour_cells.push({ cell, from: runtime_label_colour, to: colour });
         }
 
         const label_colour_change = {
@@ -10915,13 +7899,7 @@ class ColourPicker {
             if (runtime_edge_colour === null) {
                 throw new Error("[kwiver-only] ui.colour_picker: runtime edge colour snapshot invalid");
             }
-            if (!UI.kwiver_js_colours_equal(runtime_edge_colour, colour)) {
-                colour_cells.push({
-                    edge,
-                    from: runtime_edge_colour,
-                    to: colour,
-                });
-            }
+            colour_cells.push({ edge, from: runtime_edge_colour, to: colour });
         }
 
         const colour_change = {
@@ -10930,39 +7908,15 @@ class ColourPicker {
             cells: colour_cells,
         };
 
-        let changes;
-        switch (this.target) {
-            case ColourPicker.TARGET.Label:
-                changes = [label_colour_change];
-                if (sync_targets) {
-                    changes.push(colour_change);
-                }
-                if (changes.every((change) => change.cells.length === 0)) {
-                    return;
-                }
-                ui.history.add_or_modify_previous(
-                    ui,
-                    // `this.colour === colour` only when we have just clicked the checkbox to make
-                    // the label and edge colours the same.
-                    ["label_colour", ui.selection, sync_targets, this.colour === colour],
-                    changes,
-                );
-                break;
-            case ColourPicker.TARGET.Edge:
-                changes = [colour_change];
-                if (sync_targets) {
-                    changes.push(label_colour_change);
-                }
-                if (changes.every((change) => change.cells.length === 0)) {
-                    return;
-                }
-                ui.history.add_or_modify_previous(
-                    ui,
-                    ["colour", ui.selection, sync_targets, this.colour === colour],
-                    changes,
-                );
-                break;
-        }
+        const label = this.target === ColourPicker.TARGET.Label;
+        if (!label && this.target !== ColourPicker.TARGET.Edge) return;
+        const changes = [label ? label_colour_change : colour_change];
+        if (sync_targets) changes.push(label ? colour_change : label_colour_change);
+        // A merged gesture can leave the first colour again, so retain every target.
+        if (changes.every(change => change.cells.every(c => UI.kwiver_js_colours_equal(c.from, colour)))) return;
+        ui.history.add_or_modify_previous(
+            ui, [changes[0].kind, ui.selection, sync_targets, this.colour === colour], changes,
+        );
     }
 
     /// Set the colour of the colour picker to a given colour.
@@ -11608,34 +8562,8 @@ export class Edge extends Cell {
 
     /// A set of defaults for edge options: a basic arrow (→).
     static default_options(properties = null, style = null) {
-        const options = {
-            label_alignment: "left",
-            label_position: 50,
-            offset: 0,
-            curve: 0,
-            radius: 3,
-            angle: 0,
-            shorten: { source: 0, target: 0 },
-            level: 1,
-            shape: "bezier",
-            colour: Colour.black(),
-            // Whether to align the source and target of the current edge to the midpoint of the
-            // source/target edge (`true`), or to the midpoint of the source and target of the
-            // source/target edge (`false`).
-            edge_alignment: { source: true, target: true },
-            // For historical reasons, the following options are in a `style` subobject. Originally,
-            // these were those pertaining to the edge style. However, options such as `curve` and
-            // `level` also pertain to the edge style (and can only be set for arrows), but are not
-            // placed in `style`. It would be possible to refactor this data structure, but it's
-            // inconvenient, as we would still need to maintain support for the old data structure
-            // anyway.
-            style: {
-                name: "arrow",
-                tail: { name: "none" },
-                body: { name: "cell" },
-                head: { name: "arrowhead" },
-            },
-        };
+        Edge.defaults ??= JSON.parse(runtimeFunction("ffi_runtime_default_edge_options")());
+        const options = UI.kwiver_edge_options_from_runtime(Edge.defaults);
 
         // Copy values in `properties` and `style` into `options`.
         const deep_assign = (target, source) => {
@@ -11752,30 +8680,15 @@ export class Edge extends Cell {
             }
         }
 
-        // Update the origin, which is given by the centre of the edge.
-        const curve = this.arrow.curve(Point.zero(), 0);
-        const midpoint = curve.point(0.5);
-        let centre = null;
-        try {
-            // Preferably, we take the centre relative to the endpoints, rather than the
-            // source and target.
-            const [start, end] = this.arrow.find_endpoints();
-            centre = curve.point((start.t + end.t) / 2);
-        } catch (_) {
-            // If we're not reconnecting the edge, and we can't find the endpoints, we just take
-            // the centre relative to the source and target.
-            centre = midpoint;
-        }
-        if (centre !== null) {
-            const relative_position = (position) => {
-                return this.arrow.source.origin.add(
-                    position.add(new Point(0, this.arrow.style.shift)).rotate(this.arrow.angle()),
-                );
-            };
-            // `centre` will be `null` only if we've already updated the origin.
-            this.shape.origin = relative_position(centre);
-            this.phantom_shape.origin = relative_position(midpoint);
-        }
+        const { source, style } = this.arrow;
+        let endpoints;
+        try { endpoints = this.arrow.find_endpoints(); } catch { /* Use the unclipped midpoint. */ }
+        const { centre, phantom } = runtimeFunction("ffi_runtime_edge_anchors")(
+            this.arrow.frame(), source.origin.x, source.origin.y, style.curve, style.shift,
+            endpoints?.[0].t ?? 0, endpoints?.[1].t ?? 1,
+        );
+        this.shape.origin = new Point(centre.x, centre.y);
+        this.phantom_shape.origin = new Point(phantom.x, phantom.y);
 
         // Move the jump label to the centre of the edge. We may not have created the `kbd` element
         // yet, during initialisation, so we need to check.

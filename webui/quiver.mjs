@@ -6,150 +6,55 @@ import {
     kwiver_bridge_export,
     kwiver_bridge_import_tikz_result,
     kwiver_bridge_snapshot,
+    runtimeFunction,
 } from "./kwiver_bridge.mjs";
 
-function tikzImportKindTitle(kind) {
-    switch (kind) {
-        case "syntax":
-            return "tikz-cd syntax error";
-        case "option":
-            return "unsupported tikz-cd option";
-        case "reference":
-            return "invalid tikz-cd reference";
-        case "base64":
-            return "invalid share/base64 input";
-        case "tikz":
-            return "tikz-cd import error";
-        default:
-            return "tikz-cd import error";
-    }
-}
-
-function tikzImportRangeFromLineColumn(text, line, column) {
-    if (!Number.isInteger(line) || !Number.isInteger(column) || line < 1 || column < 1) {
-        return null;
-    }
-    if (typeof text !== "string") {
-        return null;
-    }
-
-    let currentLine = 1;
-    let index = 0;
-    while (index < text.length && currentLine < line) {
-        if (text[index] === "\n") {
-            currentLine += 1;
-        }
-        index += 1;
-    }
-    if (currentLine !== line) {
-        return null;
-    }
-
-    const lineStart = index;
-    while (index < text.length && text[index] !== "\n") {
-        index += 1;
-    }
-    const lineEnd = index;
-    const zeroBasedColumn = column - 1;
-    const caret = Math.max(lineStart, Math.min(lineStart + zeroBasedColumn, lineEnd));
-    return new DiagnosticRange(caret, 0);
+function importDiagnostic(data, error) {
+    const { message, kind, line, column, caret } = JSON.parse(runtimeFunction("ffi_runtime_import_diagnostic")(
+        data, error?.kind ?? "", error?.message ?? "tikz-cd import failed",
+        error?.line ?? 0, error?.column ?? 0,
+    ));
+    const diagnostic = new DiagnosticError(message, caret === null ? null : new DiagnosticRange(caret, 0));
+    diagnostic.kwiver_kind = kind;
+    diagnostic.kwiver_source = "bridge_import";
+    diagnostic.kwiver_line = line;
+    diagnostic.kwiver_column = column;
+    return diagnostic;
 }
 
 /// Bridge-facing import/export shell.
 export class Quiver {
-    constructor() {}
-
-    /// Return a `{ data, metadata }` object containing the graph in a specific format.
-    /// Currently, the supported formats are:
-    /// - "tikz-cd"
-    /// - "fletcher"
-    /// - "base64"
-    /// - "html"
-    /// `settings` describes persistent user settings (like whether to centre the diagram);
-    /// `options` describes non-persistent user settings and diagram attributes (like the macro
-    /// URL, and the dimensions of the diagram);
-    /// `definitions` carries the named colours used by TikZ export.
     export(format, settings, options, definitions) {
-        switch (format) {
-            case "tikz-cd":
-            case "fletcher":
-            case "base64":
-            case "html": {
-                const bridged = kwiver_bridge_export(
-                    format,
-                    settings,
-                    options,
-                    definitions,
-                );
-                if (bridged !== null) {
-                    return bridged;
-                }
-
-                throw new Error(`kwiver MoonBit bridge unavailable for export format \`${format}\``);
-            }
-            default:
-                throw new Error(`unknown export format \`${format}\``);
+        if (!runtimeFunction("ffi_runtime_format_supported")(format, false)) {
+            throw new Error(`unknown export format \`${format}\``);
         }
+        const bridged = kwiver_bridge_export(format, settings, options, definitions);
+        if (bridged !== null) return bridged;
+        throw new Error(`kwiver MoonBit bridge unavailable for export format \`${format}\``);
     }
 
-    /// Return a `{ data, metadata }` object.
-    /// Currently, the supported formats are:
-    /// - "tikz-cd"
     import(ui, format, data) {
-        switch (format) {
-            case "tikz-cd": {
-                const bridged = kwiver_bridge_import_tikz_result(data);
-                if (bridged === null) {
-                    throw new Error("kwiver MoonBit bridge unavailable for tikz-cd import");
-                }
-
-                if (bridged.ok === true) {
-                    const runtime_snapshot = kwiver_bridge_snapshot("quiver.import.tikz-cd.snapshot");
-                    const runtime_cells = runtime_snapshot === null
-                        ? null
-                        : kwiver_bridge_cell_records_for_ids(
-                            runtime_snapshot.cell_ids,
-                            "quiver.import.tikz-cd.cell_records",
-                            runtime_snapshot,
-                        );
-                    if (!Array.isArray(runtime_cells)) {
-                        throw new Error("kwiver MoonBit bridge unavailable for tikz-cd import snapshot");
-                    }
-                    ui.apply_share_settings(bridged);
-                    ui.kwiver_import_runtime_cells(
-                        runtime_cells,
-                        "quiver.import.tikz-cd",
-                    );
-                    return { diagnostics: [] };
-                }
-
-                const errorKind = bridged.error && typeof bridged.error.kind === "string"
-                    ? bridged.error.kind
-                    : "";
-                const line = bridged.error ? Number(bridged.error.line) : 0;
-                const column = bridged.error ? Number(bridged.error.column) : 0;
-                const hasLine = Number.isInteger(line) && line > 0;
-                const hasColumn = Number.isInteger(column) && column > 0;
-                const range = tikzImportRangeFromLineColumn(data, line, column);
-
-                const detail = bridged.error && typeof bridged.error.message === "string"
-                    ? bridged.error.message
-                    : "tikz-cd import failed";
-                let message = `${tikzImportKindTitle(errorKind)}: ${detail}`;
-                if (hasLine || hasColumn) {
-                    message += ` (line ${hasLine ? line : 0}, column ${hasColumn ? column : 0})`;
-                }
-
-                const diagnostic = new DiagnosticError(message, range);
-                diagnostic.kwiver_kind = errorKind !== "" ? errorKind : "tikz";
-                diagnostic.kwiver_source = "bridge_import";
-                diagnostic.kwiver_line = hasLine ? line : null;
-                diagnostic.kwiver_column = hasColumn ? column : null;
-                return { diagnostics: [diagnostic] };
-            }
-            default:
-                throw new Error(`unknown export format \`${format}\``);
+        if (!runtimeFunction("ffi_runtime_format_supported")(format, true)) {
+            throw new Error(`unknown export format \`${format}\``);
         }
+        const bridged = kwiver_bridge_import_tikz_result(data);
+        if (bridged === null) {
+            throw new Error("kwiver MoonBit bridge unavailable for tikz-cd import");
+        }
+        if (!bridged.ok) return { diagnostics: [importDiagnostic(data, bridged.error)] };
+
+        const snapshot = kwiver_bridge_snapshot("quiver.import.tikz-cd.snapshot");
+        const cells = snapshot === null ? null : kwiver_bridge_cell_records_for_ids(
+            snapshot.cell_ids,
+            "quiver.import.tikz-cd.cell_records",
+            snapshot,
+        );
+        if (!Array.isArray(cells)) {
+            throw new Error("kwiver MoonBit bridge unavailable for tikz-cd import snapshot");
+        }
+        ui.apply_share_settings(bridged);
+        ui.kwiver_import_runtime_cells(cells, "quiver.import.tikz-cd");
+        return { diagnostics: [] };
     }
 }
 

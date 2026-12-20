@@ -120,6 +120,28 @@ async function loadBridgeApi() {
         "ffi_runtime_latex_definitions",
         "ffi_runtime_share_url",
         "ffi_runtime_parse_share_url",
+        "ffi_runtime_url_parameters",
+        "ffi_runtime_grid_axis",
+        "ffi_runtime_grid_lines",
+        "ffi_runtime_history_new",
+        "ffi_runtime_history_edit",
+        "ffi_runtime_history_capture",
+        "ffi_runtime_history_restore",
+        "ffi_runtime_history_delete",
+        "ffi_runtime_editor_selection",
+        "ffi_runtime_select_cells",
+        "ffi_runtime_deselect_cell",
+        "ffi_runtime_connection_valid",
+        "ffi_runtime_connection_preview_json",
+        "ffi_runtime_default_edge_options",
+        "ffi_runtime_edge_style",
+        "ffi_runtime_edge_anchors",
+        "ffi_runtime_arrow_frame",
+        "ffi_runtime_arrow_scene",
+        "ffi_runtime_colour_name",
+        "ffi_runtime_colour_rgba",
+        "ffi_runtime_format_supported",
+        "ffi_runtime_import_diagnostic",
       ].filter(name => typeof mod[name] !== "function");
       if (!missing.length) return { api: mod, candidate, loadErrors };
       loadErrors.push(candidate + " (missing " + missing.join(", ") + ")");
@@ -180,6 +202,17 @@ function bridgeAvailable() {
   return BRIDGE.api !== null && BRIDGE.session !== null;
 }
 
+export function runtimeFunction(name) {
+  const fn = BRIDGE.api?.[name];
+  if (typeof fn !== "function") throw new Error(`MoonBit export unavailable: ${name}`);
+  return fn;
+}
+
+export function runtimeSession() {
+  if (!BRIDGE.session) throw new Error("MoonBit session unavailable");
+  return BRIDGE.session;
+}
+
 // Preload MoonBit bridge in the background without blocking module initialisation.
 ensureBridgeLoading();
 
@@ -229,28 +262,6 @@ export function kwiver_bridge_test_set_autoload(enabled) {
     bridgeLoadGeneration += 1;
     BRIDGE.loading = null;
   }
-}
-
-export function kwiver_bridge_test_install_mock_api(api) {
-  kwiver_bridge_test_reset();
-  if (!api || typeof api !== "object") {
-    return false;
-  }
-  if (
-    typeof api.ffi_runtime_session_new !== "function"
-    || typeof api.ffi_runtime_command_protocol !== "function"
-    || typeof api.ffi_runtime_session_dispatch_command_json !== "function"
-  ) {
-    return false;
-  }
-  const protocol = commandProtocolFromApi(api);
-  if (typeof protocol !== "string" || protocol === "") {
-    return false;
-  }
-  BRIDGE.api = api;
-  BRIDGE.session = api.ffi_runtime_session_new();
-  BRIDGE.commandProtocol = protocol;
-  return true;
 }
 
 function settingValue(settings, key, fallback) {
@@ -642,6 +653,22 @@ function bridgeRoundedRectangleIntersections(
   );
 }
 
+function isColour(value) {
+  return value != null && [value.h, value.s, value.l, value.a].every(isFiniteNumber);
+}
+
+function isEdgeOptions(value) {
+  return typeof value?.label_alignment === "string"
+    && [value.label_position, value.offset, value.curve, value.radius, value.angle,
+        value.shorten_source, value.shorten_target, value.level].every(isFiniteInteger)
+    && (value.shape === "arc" || value.shape === "bezier")
+    && isColour(value.colour)
+    && isBoolean(value.edge_alignment_source) && isBoolean(value.edge_alignment_target)
+    && typeof value.style?.name === "string"
+    && [value.style.tail, value.style.body, value.style.head].every(part =>
+      typeof part?.name === "string" && typeof part.side === "string");
+}
+
 function bridgeRuntimeCellRecord(raw, kind = null) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
@@ -655,9 +682,7 @@ function bridgeRuntimeCellRecord(raw, kind = null) {
     !isFiniteInteger(id)
     || !isFiniteInteger(level)
     || typeof label !== "string"
-    || !labelColour
-    || typeof labelColour !== "object"
-    || Array.isArray(labelColour)
+    || !isColour(labelColour)
   ) {
     return null;
   }
@@ -681,9 +706,7 @@ function bridgeRuntimeCellRecord(raw, kind = null) {
       || !isFiniteInteger(targetId)
       || sourceProjection === null
       || targetProjection === null
-      || !options
-      || typeof options !== "object"
-      || Array.isArray(options)
+      || !isEdgeOptions(options)
     ) {
       return null;
     }
@@ -779,7 +802,19 @@ function bridgeSnapshotDependency(raw) {
   };
 }
 
+const snapshotIndexes = new WeakMap();
+
+// Only snapshots created from the runtime's own JSON are published and reused.
+function freezeSnapshot(value) {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) freezeSnapshot(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 function bridgeSnapshot(raw) {
+  if (snapshotIndexes.has(raw)) return raw;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
@@ -825,226 +860,81 @@ function bridgeSnapshot(raw) {
     dependencies.push(parsed);
   }
 
-  return {
-    payload,
-    cell_ids: cellIds,
-    vertices,
-    edges,
-    dependencies,
+  const snapshot = { payload, cell_ids: cellIds, vertices, edges, dependencies };
+  const index = snapshotCellRecordMap(snapshot);
+  if (!index || index.size !== cellIds.length || new Set(cellIds).size !== cellIds.length
+      || cellIds.some(id => !index.has(id))) return null;
+  snapshotIndexes.set(snapshot, index);
+  return snapshot;
+}
+
+function parseRecord(fields) {
+  const entries = Object.entries(fields);
+  return raw => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const record = {};
+    for (const [key, accepts] of entries) {
+      const value = raw[key];
+      if (!accepts(value)) return null;
+      record[key] = value;
+    }
+    return record;
   };
 }
 
-function bridgeSelectionSummary(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return null;
-  }
-  const roots = Array.isArray(raw.roots) ? finiteIntegerArray(raw.roots) : null;
-  const allCellIds = Array.isArray(raw.all_cell_ids)
-    ? finiteIntegerArray(raw.all_cell_ids)
-    : null;
-  const connectedComponentIds = Array.isArray(raw.connected_component_ids)
-    ? finiteIntegerArray(raw.connected_component_ids)
-    : null;
-  const transitiveDependencyIds = Array.isArray(raw.transitive_dependency_ids)
-    ? finiteIntegerArray(raw.transitive_dependency_ids)
-    : null;
-  const transitiveDependencyIdsExcludingRoots = Array.isArray(
-    raw.transitive_dependency_ids_excluding_roots,
-  )
-    ? finiteIntegerArray(raw.transitive_dependency_ids_excluding_roots)
-    : null;
-  const transitiveReverseDependencyIds = Array.isArray(raw.transitive_reverse_dependency_ids)
-    ? finiteIntegerArray(raw.transitive_reverse_dependency_ids)
-    : null;
-  if (
-    roots === null
-    || allCellIds === null
-    || connectedComponentIds === null
-    || transitiveDependencyIds === null
-    || transitiveDependencyIdsExcludingRoots === null
-    || transitiveReverseDependencyIds === null
-  ) {
-    return null;
-  }
-  return {
-    roots,
-    all_cell_ids: allCellIds,
-    connected_component_ids: connectedComponentIds,
-    transitive_dependency_ids: transitiveDependencyIds,
-    transitive_dependency_ids_excluding_roots: transitiveDependencyIdsExcludingRoots,
-    transitive_reverse_dependency_ids: transitiveReverseDependencyIds,
-  };
-}
+const optional = accepts => value => value === null || accepts(value);
+const optionalText = optional(value => typeof value === "string");
+const optionalInt = optional(isFiniteInteger);
+const ids = value => Array.isArray(value) && allFiniteIntegers(value);
+const bridgeSelectionSummary = parseRecord({
+  roots: ids, all_cell_ids: ids, connected_component_ids: ids,
+  transitive_dependency_ids: ids, transitive_dependency_ids_excluding_roots: ids,
+  transitive_reverse_dependency_ids: ids,
+});
 
-function nullableFiniteInteger(value) {
-  return value === null ? null : (isFiniteInteger(value) ? value : null);
-}
+const bridgeSelectionPanelState = parseRecord({
+  selection_size: isFiniteInteger,
+  has_selection: isBoolean,
+  has_selected_edges: isBoolean,
+  has_selected_nonloop_edges: isBoolean,
+  has_selected_loop_edges: isBoolean,
+  label: optionalText,
+  label_colour: optional(isColour),
+  edge_angle: optional(isFiniteNumber),
+  label_alignment: optionalText,
+  label_position: optionalInt,
+  offset: optionalInt,
+  curve: optionalInt,
+  radius: optionalInt,
+  angle: optionalInt,
+  length: optional(v => isFiniteInteger(v?.source) && isFiniteInteger(v?.target)),
+  level: optionalInt,
+  edge_type: optionalText,
+  edge_colour: optional(isColour),
+  tail_type: optionalText,
+  body_type: optionalText,
+  head_type: optionalText,
+  all_edges_are_arrows: isBoolean,
+  corners: isFiniteInteger,
+  inverse_corners: isFiniteInteger,
+  endpoint_positioning_source_visible: isBoolean,
+  endpoint_positioning_source_checked: isBoolean,
+  endpoint_positioning_target_visible: isBoolean,
+  endpoint_positioning_target_checked: isBoolean,
+});
 
-function nullableFiniteNumber(value) {
-  return value === null ? null : (isFiniteNumber(value) ? value : null);
-}
-
-function nullableString(value) {
-  return value === null ? null : (typeof value === "string" ? value : null);
-}
-
-function nullableColour(value) {
-  return value === null
-    ? null
-    : (value && typeof value === "object" && !Array.isArray(value) ? value : null);
-}
-
-function nullableEdgeShorten(value) {
-  if (value === null) {
-    return null;
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const source = value.source;
-  const target = value.target;
-  return isFiniteInteger(source) && isFiniteInteger(target)
-    ? { source, target }
-    : null;
-}
-
-function bridgeSelectionPanelState(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return null;
-  }
-  const selectionSize = raw.selection_size;
-  const hasSelection = raw.has_selection;
-  const hasSelectedEdges = raw.has_selected_edges;
-  const hasSelectedNonloopEdges = raw.has_selected_nonloop_edges;
-  const hasSelectedLoopEdges = raw.has_selected_loop_edges;
-  const label = nullableString(raw.label);
-  const labelColour = nullableColour(raw.label_colour);
-  const edgeAngle = nullableFiniteNumber(raw.edge_angle);
-  const labelAlignment = nullableString(raw.label_alignment);
-  const labelPosition = nullableFiniteInteger(raw.label_position);
-  const offset = nullableFiniteInteger(raw.offset);
-  const curve = nullableFiniteInteger(raw.curve);
-  const radius = nullableFiniteInteger(raw.radius);
-  const angle = nullableFiniteInteger(raw.angle);
-  const length = nullableEdgeShorten(raw.length);
-  const level = nullableFiniteInteger(raw.level);
-  const edgeType = nullableString(raw.edge_type);
-  const edgeColour = nullableColour(raw.edge_colour);
-  const tailType = nullableString(raw.tail_type);
-  const bodyType = nullableString(raw.body_type);
-  const headType = nullableString(raw.head_type);
-  const allEdgesAreArrows = raw.all_edges_are_arrows;
-  const corners = raw.corners;
-  const inverseCorners = raw.inverse_corners;
-  const endpointPositioningSourceVisible = raw.endpoint_positioning_source_visible;
-  const endpointPositioningSourceChecked = raw.endpoint_positioning_source_checked;
-  const endpointPositioningTargetVisible = raw.endpoint_positioning_target_visible;
-  const endpointPositioningTargetChecked = raw.endpoint_positioning_target_checked;
-  if (
-    !isFiniteInteger(selectionSize)
-    || !isBoolean(hasSelection)
-    || !isBoolean(hasSelectedEdges)
-    || !isBoolean(hasSelectedNonloopEdges)
-    || !isBoolean(hasSelectedLoopEdges)
-    || (raw.label !== null && label === null)
-    || (raw.label_colour !== null && labelColour === null)
-    || (raw.edge_angle !== null && edgeAngle === null)
-    || (raw.label_alignment !== null && labelAlignment === null)
-    || (raw.label_position !== null && labelPosition === null)
-    || (raw.offset !== null && offset === null)
-    || (raw.curve !== null && curve === null)
-    || (raw.radius !== null && radius === null)
-    || (raw.angle !== null && angle === null)
-    || (raw.length !== null && length === null)
-    || (raw.level !== null && level === null)
-    || (raw.edge_type !== null && edgeType === null)
-    || (raw.edge_colour !== null && edgeColour === null)
-    || (raw.tail_type !== null && tailType === null)
-    || (raw.body_type !== null && bodyType === null)
-    || (raw.head_type !== null && headType === null)
-    || !isBoolean(allEdgesAreArrows)
-    || !isFiniteInteger(corners)
-    || !isFiniteInteger(inverseCorners)
-    || !isBoolean(endpointPositioningSourceVisible)
-    || !isBoolean(endpointPositioningSourceChecked)
-    || !isBoolean(endpointPositioningTargetVisible)
-    || !isBoolean(endpointPositioningTargetChecked)
-  ) {
-    return null;
-  }
-  return {
-    selection_size: selectionSize,
-    has_selection: hasSelection,
-    has_selected_edges: hasSelectedEdges,
-    has_selected_nonloop_edges: hasSelectedNonloopEdges,
-    has_selected_loop_edges: hasSelectedLoopEdges,
-    label,
-    label_colour: labelColour,
-    edge_angle: edgeAngle,
-    label_alignment: labelAlignment,
-    label_position: labelPosition,
-    offset,
-    curve,
-    radius,
-    angle,
-    length,
-    level,
-    edge_type: edgeType,
-    edge_colour: edgeColour,
-    tail_type: tailType,
-    body_type: bodyType,
-    head_type: headType,
-    all_edges_are_arrows: allEdgesAreArrows,
-    corners,
-    inverse_corners: inverseCorners,
-    endpoint_positioning_source_visible: endpointPositioningSourceVisible,
-    endpoint_positioning_source_checked: endpointPositioningSourceChecked,
-    endpoint_positioning_target_visible: endpointPositioningTargetVisible,
-    endpoint_positioning_target_checked: endpointPositioningTargetChecked,
-  };
-}
-
-function bridgeSelectionToolbarState(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return null;
-  }
-  const allCellsCount = raw.all_cells_count;
-  const selectedCount = raw.selected_count;
-  const hasSelection = raw.has_selection;
-  const hasAnyCells = raw.has_any_cells;
-  const hasVertices = raw.has_vertices;
-  const canSelectAll = raw.can_select_all;
-  const canExpandConnected = raw.can_expand_connected;
-  const canDeselectAll = raw.can_deselect_all;
-  const canDelete = raw.can_delete;
-  const canTransform = raw.can_transform;
-  if (
-    !isFiniteInteger(allCellsCount)
-    || !isFiniteInteger(selectedCount)
-    || !isBoolean(hasSelection)
-    || !isBoolean(hasAnyCells)
-    || !isBoolean(hasVertices)
-    || !isBoolean(canSelectAll)
-    || !isBoolean(canExpandConnected)
-    || !isBoolean(canDeselectAll)
-    || !isBoolean(canDelete)
-    || !isBoolean(canTransform)
-  ) {
-    return null;
-  }
-  return {
-    all_cells_count: allCellsCount,
-    selected_count: selectedCount,
-    has_selection: hasSelection,
-    has_any_cells: hasAnyCells,
-    has_vertices: hasVertices,
-    can_select_all: canSelectAll,
-    can_expand_connected: canExpandConnected,
-    can_deselect_all: canDeselectAll,
-    can_delete: canDelete,
-    can_transform: canTransform,
-  };
-}
+const bridgeSelectionToolbarState = parseRecord({
+  all_cells_count: isFiniteInteger,
+  selected_count: isFiniteInteger,
+  has_selection: isBoolean,
+  has_any_cells: isBoolean,
+  has_vertices: isBoolean,
+  can_select_all: isBoolean,
+  can_expand_connected: isBoolean,
+  can_deselect_all: isBoolean,
+  can_delete: isBoolean,
+  can_transform: isBoolean,
+});
 
 function snapshotCellRecordMap(snapshot) {
   const recordsById = new Map();
@@ -1058,10 +948,7 @@ function snapshotCellRecordMap(snapshot) {
 }
 
 function snapshotCellRecordsForIds(snapshot, cellIds) {
-  const recordsById = snapshotCellRecordMap(snapshot);
-  if (recordsById === null) {
-    return null;
-  }
+  const recordsById = snapshotIndexes.get(snapshot);
 
   const selected = [];
   const selectedIds = new Set();
@@ -2037,7 +1924,13 @@ export function kwiver_bridge_import_payload_json(
 
 export function kwiver_bridge_snapshot(origin = "ui.bridge.snapshot") {
   const envelope = dispatchCommandResult("snapshot_json", undefined, origin);
-  return bridgeSnapshot(envelope?.result);
+  return freezeSnapshot(bridgeSnapshot(envelope?.result));
+}
+
+export function kwiver_bridge_cells_by_id(origin) {
+  const envelope = dispatchCommandResult("snapshot_json", undefined, origin);
+  const snapshot = bridgeSnapshot(envelope?.result);
+  return snapshotIndexes.get(snapshot) ?? null;
 }
 
 export function kwiver_bridge_cell_records_for_ids(
@@ -2137,7 +2030,11 @@ export function kwiver_bridge_preview_reconnect_plan(
     target_id: targetId,
   }, origin);
   const result = envelope?.result;
-  return result && typeof result === "object" && Array.isArray(result.edges) ? result : null;
+  if (result?.edge_id !== edgeId || !Array.isArray(result.edges)) return null;
+  // Preview edges describe speculative endpoints, not committed snapshot projections.
+  return result.edges.every(edge => edge?.kind === "edge" && typeof edge.label === "string"
+    && [edge.id, edge.level, edge.source_id, edge.target_id].every(isFiniteInteger)
+    && isColour(edge.label_colour) && isEdgeOptions(edge.options)) ? result : null;
 }
 
 export function kwiver_bridge_suggest_edge_options(
@@ -2159,7 +2056,7 @@ export function kwiver_bridge_suggest_edge_options(
     default_label_alignment: defaultLabelAlignment,
   }, origin);
   const result = envelope?.result;
-  return result && typeof result === "object" && !Array.isArray(result) ? result : null;
+  return isEdgeOptions(result) ? result : null;
 }
 
 export function kwiver_bridge_set_selection(selectedIds, origin = "ui.bridge.selection") {
@@ -2215,6 +2112,7 @@ export function kwiver_bridge_add_vertex_json(
   y,
   labelColour = null,
   origin = "ui.bridge.create.vertex",
+  preserveSelection = false,
 ) {
   if (typeof label !== "string" || !isFiniteInteger(x) || !isFiniteInteger(y)) {
     return null;
@@ -2231,6 +2129,7 @@ export function kwiver_bridge_add_vertex_json(
   ) {
     input.label_colour = labelColour;
   }
+  if (preserveSelection) input.preserve_selection = true;
   return dispatchMutationResult("add_vertex_json", input, origin);
 }
 
@@ -2241,6 +2140,7 @@ export function kwiver_bridge_add_edge_json(
   options = null,
   labelColour = null,
   origin = "ui.bridge.create.edge",
+  preserveSelection = false,
 ) {
   if (
     !Number.isInteger(sourceId)
@@ -2268,6 +2168,7 @@ export function kwiver_bridge_add_edge_json(
   ) {
     input.label_colour = labelColour;
   }
+  if (preserveSelection) input.preserve_selection = true;
   return dispatchMutationResult("add_edge_json", input, origin);
 }
 

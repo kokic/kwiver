@@ -42,14 +42,7 @@ fn quiver_preview_edge_with_shape(edge : Edge, shape : EdgeShape) -> Edge {
     EdgeShape::Bezier => edge.options.with_shape_bezier()
     EdgeShape::Arc => edge.options.with_shape_arc()
   }
-  Edge::new(
-    edge.cell.id,
-    edge.cell.label,
-    edge.source,
-    edge.target,
-    options.with_level(edge.cell.level),
-    edge.cell.label_colour,
-  )
+  { ..edge, options, }
 }
 
 ///|

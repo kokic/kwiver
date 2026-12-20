@@ -1,10 +1,10 @@
-import { Arc, Bezier, CurvePoint, EPSILON } from "./curve.mjs";
+import { Arc, Bezier, CurvePoint } from "./curve.mjs";
 import { DOM } from "./dom.mjs";
-import { Dimensions, Enum, Point, rad_to_deg } from "./ds.mjs";
+import { Dimensions, Enum, Point } from "./ds.mjs";
 import {
     kwiver_bridge_arrow_find_endpoints_local,
     kwiver_bridge_arrow_label_position_local,
-    kwiver_bridge_arrow_render_plan_local,
+    runtimeFunction,
 } from "./kwiver_bridge.mjs";
 
 function heads_to_csv(heads) {
@@ -252,23 +252,17 @@ export class Arrow {
         this.mask = new DOM.SVGElement("svg");
     }
 
-    /// Returns the source and target origins, adjusting for zero-length edges.
+    frame() {
+        return runtimeFunction("ffi_runtime_arrow_frame")(
+            this.source.origin.x, this.source.origin.y, this.target.origin.x, this.target.origin.y,
+            this.style.shape === CONSTANTS.ARROW_SHAPE.ARC, this.source === this.target,
+            this.style.curve, this.style.angle,
+        );
+    }
+
     origin() {
-        const vector = this.target.origin.sub(this.source.origin);
-        if (this.style.shape === CONSTANTS.ARROW_SHAPE.BEZIER || vector.length() > 0) {
-            return { source: this.source.origin, target: this.target.origin };
-        } else {
-            // If the length of the chord is 0, we still want to draw the arc. However, since the
-            // arc is no longer uniquely determined, we must decide upon the orientation of the arc.
-            // Technically, since the source/target shapes depend on the source/target origins, this
-            // will cause the location of the endpoints to be slightly incorrect. However, since we
-            // only adjust by a very small amount (enough to ensure the SVG arc renders), this
-            // should be essentially imperceptible.
-            const min_chord = 0.01;
-            const angle = vector.angle() + this.style.angle;
-            const nudge = Point.lendir(min_chord / 2, angle);
-            return { source: this.source.origin.sub(nudge), target: this.target.origin.add(nudge) };
-        }
+        const { source, target } = this.frame();
+        return { source: new Point(source.x, source.y), target: new Point(target.x, target.y) };
     }
 
     kwiver_geometry_options_or_throw() {
@@ -280,32 +274,28 @@ export class Arrow {
 
     /// Returns the vector from source to target.
     vector() {
-        const origin = this.origin();
-        return origin.target.sub(origin.source);
+        const { vector } = this.frame();
+        return new Point(vector.x, vector.y);
     }
 
     /// Returns the angle of the vector from source to target.
     angle() {
-        return this.vector().angle();
+        return this.frame().angle;
     }
 
     /// Returns the length of the vector from source to target.
     length() {
-        return this.vector().length();
+        return this.frame().length;
     }
 
     /// Returns the underlying curve associated to the arrow.
-    curve(origin = this.origin().source, angle = this.angle()) {
-        const length = this.length();
-        switch (this.style.shape) {
-            case CONSTANTS.ARROW_SHAPE.BEZIER:
-                return new Bezier(origin, length, this.style.curve, angle);
-            case CONSTANTS.ARROW_SHAPE.ARC:
-                if (this.source === this.target) {
-                    return new Arc(origin, length, true, this.style.curve, angle);
-                }
-                return this.arc_for_chord(origin, length, this.style.curve, angle);
-        }
+    curve(origin, angle) {
+        const frame = this.frame();
+        origin ??= new Point(frame.source.x, frame.source.y);
+        angle ??= frame.angle;
+        const { arc, length } = frame;
+        return arc == null ? new Bezier(origin, length, this.style.curve, angle)
+            : new Arc(origin, length, arc.major, arc.radius, angle, arc);
     }
 
     /// Returns the points along the Bézier curve associated to the arrow that intersect with the
@@ -333,18 +323,7 @@ export class Arrow {
         if (bridged?.ok !== true) {
             throw new Error("Arrow endpoints are unavailable.");
         }
-        return [
-            new CurvePoint(
-                new Point(bridged.start.x, bridged.start.y),
-                bridged.start.t,
-                bridged.start.angle,
-            ),
-            new CurvePoint(
-                new Point(bridged.end.x, bridged.end.y),
-                bridged.end.t,
-                bridged.end.angle,
-            ),
-        ];
+        return [bridged.start, bridged.end].map(p => new CurvePoint(p, p.t, p.angle));
     }
 
     /// Return an existing element, or create a new one if it does not exist.
@@ -407,43 +386,23 @@ export class Arrow {
     /// should only be called if something has actually changed: for instance, its position or
     /// properties.
     redraw() {
-        const stroke_width = this.style.level * CONSTANTS.STROKE_WIDTH
-            + (this.style.level - 1) * CONSTANTS.LINE_SPACING;
-        const edge_width = this.style.body_style === CONSTANTS.ARROW_BODY_STYLE.SQUIGGLY ?
-            this.style.level * CONSTANTS.SQUIGGLY_TRIANGLE_HEIGHT * 2
-                + CONSTANTS.STROKE_WIDTH
-                + (this.style.level - 1) * CONSTANTS.LINE_SPACING
-            : stroke_width;
-        const head_width =
-            (CONSTANTS.LINE_SPACING + CONSTANTS.STROKE_WIDTH) + (this.style.level - 1) * 2;
-        const head_height = edge_width + (CONSTANTS.LINE_SPACING + CONSTANTS.STROKE_WIDTH) * 2;
         this.element.class_list.remove("invalid");
         this.svg.class_list.remove("invalid");
 
         const geometry_options = this.kwiver_geometry_options_or_throw();
-        const origin = this.origin();
-        const source_geometry = shape_geometry_args(this.source);
-        const target_geometry = shape_geometry_args(this.target);
-        const render_plan = kwiver_bridge_arrow_render_plan_local(
-            origin.source.x,
-            origin.source.y,
-            origin.target.x,
-            origin.target.y,
-            ...source_geometry,
-            ...target_geometry,
+        const scene = runtimeFunction("ffi_runtime_arrow_scene")(
+            ...shape_geometry_args(this.source),
+            ...shape_geometry_args(this.target),
             geometry_options.shape === "arc",
             this.source === this.target,
             geometry_options.curve,
             geometry_options.radius,
             geometry_options.angle,
             geometry_options.offset,
+            this.style.shape === CONSTANTS.ARROW_SHAPE.ARC,
             this.style.curve,
             this.style.angle,
             this.style.level,
-            stroke_width,
-            edge_width,
-            head_width,
-            head_height,
             this.style.shift,
             this.style.shorten.tail,
             this.style.shorten.head,
@@ -451,8 +410,14 @@ export class Arrow {
             arrow_dash_style_token(this.style.dash_style),
             heads_to_csv(this.style.tails),
             heads_to_csv(this.style.heads),
+            this.label !== null,
+            geometry_options.label_alignment,
+            geometry_options.label_position,
+            this.label?.size.width ?? 0,
+            this.label?.size.height ?? 0,
         );
-        if (render_plan === null || !render_plan.ok) {
+        const { plan: render_plan, dimensions, source } = scene;
+        if (!render_plan.ok) {
             this.element.class_list.add("invalid");
             return;
         }
@@ -460,11 +425,10 @@ export class Arrow {
         const angle = render_plan.angle;
         const shift = new Point(render_plan.shift.x, render_plan.shift.y);
         const offset = new Point(render_plan.offset.x, render_plan.offset.y);
-        const start = new Point(render_plan.start.x, render_plan.start.y);
-        const end = new Point(render_plan.end.x, render_plan.end.y);
+        const translation = new Point(scene.translation.x, scene.translation.y);
         const apply_path_plan = (element, plan) => {
             element.set_attributes({ d: plan.d });
-            if (plan.dash_array !== null) {
+            if (plan.dash_array != null) {
                 element.set_attributes({ "stroke-dasharray": plan.dash_array });
             } else {
                 element.remove_attributes("stroke-dasharray");
@@ -482,7 +446,7 @@ export class Arrow {
                 "transform-origin": offset.px(false),
                 transform: `
                     translate(${shift.px()})
-                    translate(${origin.source.sub(offset).px()})
+                    translate(${translation.px()})
                     rotate(${angle}rad)
                 `,
             });
@@ -495,39 +459,33 @@ export class Arrow {
         const background_path = this.requisition_element(this.background, "path.arrow-background", {
             fill: "none",
             stroke: "black",
-            "stroke-width": edge_width + CONSTANTS.BACKGROUND_PADDING * 2,
+            "stroke-width": dimensions.background_width,
         });
         apply_path_plan(background_path, render_plan.background);
 
-        const round_bg_end = (endpoint, is_start) => {
-            if (endpoint !== null) {
-                const point = offset.add(endpoint);
-                const name = is_start ? "source" : "target";
-                this.requisition_element(this.background, `circle.${name}.arrow-background`, {
-                    cx: point.x,
-                    cy: point.y,
-                    r: edge_width / 2 + CONSTANTS.BACKGROUND_PADDING,
-                    fill: "black",
-                });
-                const handle_origin = Point.diag(CONSTANTS.HANDLE_RADIUS).sub(endpoint);
-                this.requisition_element(this.element, `div.arrow-endpoint.${name}`, {}, {
-                    width: `${CONSTANTS.HANDLE_RADIUS * 2}px`,
-                    height: `${CONSTANTS.HANDLE_RADIUS * 2}px`,
-                    left: `${endpoint.x}px`,
-                    top: `${endpoint.y}px`,
-                    "border-radius": `${CONSTANTS.HANDLE_RADIUS}px`,
-                    "transform-origin": `${handle_origin.x}px ${handle_origin.y}px`,
-                    transform: `
-                        translate(${shift.x}px, ${shift.y}px)
-                        translate(calc(${origin.source.x}px - 50%),
-                            calc(${origin.source.y}px - 50%))
-                        rotate(${angle}rad)
-                    `,
-                }, null);
-            }
-        }
-        round_bg_end(start, true);
-        round_bg_end(end, false);
+        const round_bg_end = (endpoint, { centre, pivot }, name) => {
+            this.requisition_element(this.background, `circle.${name}.arrow-background`, {
+                cx: centre.x,
+                cy: centre.y,
+                r: dimensions.background_radius,
+                fill: "black",
+            });
+            this.requisition_element(this.element, `div.arrow-endpoint.${name}`, {}, {
+                width: `${dimensions.handle_size}px`,
+                height: `${dimensions.handle_size}px`,
+                left: `${endpoint.x}px`,
+                top: `${endpoint.y}px`,
+                "border-radius": `${CONSTANTS.HANDLE_RADIUS}px`,
+                "transform-origin": `${pivot.x}px ${pivot.y}px`,
+                transform: `
+                    translate(${shift.x}px, ${shift.y}px)
+                    translate(calc(${source.x}px - 50%), calc(${source.y}px - 50%))
+                    rotate(${angle}rad)
+                `,
+            }, null);
+        };
+        round_bg_end(render_plan.start, scene.start_handle, "source");
+        round_bg_end(render_plan.end, scene.end_handle, "target");
 
         const defs
             = this.requisition_element(this.svg, "svg:not(.typst-doc) > defs.clipping-masks");
@@ -559,7 +517,7 @@ export class Arrow {
             mask: `url(#arrow${this.id}-clipping-mask)`,
             fill: "none",
             stroke: this.style.colour,
-            "stroke-width": stroke_width,
+            "stroke-width": dimensions.stroke_width,
         });
         apply_path_plan(edge, render_plan.edge);
 
@@ -579,7 +537,6 @@ export class Arrow {
                     "stroke-linecap": "round",
                 }).add_to(element);
             }
-            return render_plan_part.total_width;
         };
 
         this.svg.query_selector_all(".arrow-head").forEach((element) => element.remove());
@@ -601,30 +558,17 @@ export class Arrow {
                 });
                 break;
             case "solid-circle":
-                if (render_plan.decoration.circle !== null) {
-                    this.requisition_element(this.svg, "circle.arrow-decoration", {
-                        cx: render_plan.decoration.circle.cx,
-                        cy: render_plan.decoration.circle.cy,
-                        r: render_plan.decoration.circle.r,
-                        mask: `url(#arrow${this.id}-label-clipping-mask)`,
-                        fill: this.style.colour,
-                        stroke: "none",
-                    });
-                }
+            case "hollow-circle": {
+                const solid = render_plan.decoration.kind === "solid-circle";
+                this.requisition_element(this.svg, "circle.arrow-decoration", {
+                    ...render_plan.decoration.circle,
+                    mask: `url(#arrow${this.id}-label-clipping-mask)`,
+                    fill: solid ? this.style.colour : "none",
+                    stroke: solid ? "none" : this.style.colour,
+                    ...solid ? {} : { "stroke-width": CONSTANTS.STROKE_WIDTH },
+                });
                 break;
-            case "hollow-circle":
-                if (render_plan.decoration.circle !== null) {
-                    this.requisition_element(this.svg, "circle.arrow-decoration", {
-                        cx: render_plan.decoration.circle.cx,
-                        cy: render_plan.decoration.circle.cy,
-                        r: render_plan.decoration.circle.r,
-                        mask: `url(#arrow${this.id}-label-clipping-mask)`,
-                        fill: "none",
-                        stroke: this.style.colour,
-                        "stroke-width": CONSTANTS.STROKE_WIDTH,
-                    });
-                }
-                break;
+            }
         }
 
         if (!render_plan.edge_valid) {
@@ -632,15 +576,12 @@ export class Arrow {
             return;
         }
 
-        for (let i = this.style.level - 1, cut = true; i > 0; --i, cut = !cut) {
+        for (const { cut, width } of dimensions.masks) {
             new DOM.SVGElement("path", {
                 d: render_plan.edge.d,
                 fill: "none",
                 stroke: cut ? "black" : "white",
-                "stroke-width": `${
-                    (i - (cut ? 1 : 0)) * CONSTANTS.STROKE_WIDTH
-                        + (i - (cut ? 0 : 1)) * CONSTANTS.LINE_SPACING
-                }`,
+                "stroke-width": width,
             }).add_to(clipping_mask);
         }
 
@@ -648,33 +589,30 @@ export class Arrow {
             d: render_plan.clipping_path.d,
             fill: "none",
             stroke: "black",
-            "stroke-width": edge_width + CONSTANTS.BACKGROUND_PADDING * 2,
+            "stroke-width": dimensions.background_width,
         });
-        if (render_plan.clipping_path.dash_array !== null) {
+        if (render_plan.clipping_path.dash_array != null) {
             clipping_path.set_attributes({ "stroke-dasharray": render_plan.clipping_path.dash_array });
         }
         clipping_path.add_to(clipping_mask);
         draw_heads(true, true);
         draw_heads(false, true);
 
-        if (render_plan.decoration.mask_circle !== null) {
+        if (render_plan.decoration.mask_circle != null) {
             this.requisition_element(clipping_mask, "circle.arrow-decoration", {
-                cx: render_plan.decoration.mask_circle.cx,
-                cy: render_plan.decoration.mask_circle.cy,
-                r: render_plan.decoration.mask_circle.r,
+                ...render_plan.decoration.mask_circle,
                 fill: "black",
             });
         }
 
-        const constants = { offset, edge_width, angle };
         if (this.label !== null) {
             if (this.label.alignment === CONSTANTS.LABEL_ALIGNMENT.CENTRE) {
-                this.redraw_label(constants, "rect").add_to(clipping_mask);
-                this.redraw_label(constants, "rect").add_to(label_clipping_mask);
+                this.redraw_label(scene, "rect").add_to(clipping_mask);
+                this.redraw_label(scene, "rect").add_to(label_clipping_mask);
             }
             const label_content = this.svg.query_selector(".arrow-label div");
             this.release_element(this.svg, "foreignObject.arrow-label");
-            const label = this.redraw_label(constants, "foreignObject");
+            const label = this.redraw_label(scene, "foreignObject");
             label.set_attributes({ class: "arrow-label" });
             this.label.element = (label_content || new DOM.Div({
                 xmlns: "http://www.w3.org/1999/xhtml",
@@ -686,37 +624,13 @@ export class Arrow {
 
     /// Returns the arc associated to a chord length.
     arc_for_chord(origin, chord, loop_radius, angle) {
-        // If `outer_dis` <= `chord`, then the path will be a straight line.
-        const outer_dis = CONSTANTS.ARC.OUTER_DIS;
-        // If `inner_dis` <= `chord` <= `outer_dis`, then the path will be an inner arc, with
-        // diameter `inner_dis`.
-        const inner_dis = CONSTANTS.ARC.INNER_DIS;
-        // If 0 <= `chord` <= `inner_dis`, then the path will be an outer arc, with radius
-        // interpolating from `semicircle_radius` to `loop_radius` (when `chord` is 0).
-
-        // Derived constants.
-        const semicircle_radius = inner_dis / 2;
-        const boundary_dis = outer_dis - inner_dis;
-        // The height of the inner arc.
-        const sagitta = chord >= outer_dis ? EPSILON
-            : (semicircle_radius * ((outer_dis - chord) / boundary_dis));
-        // The radius needed for the arc to have height `sagitta`.
-        const r_for_sagitta = sagitta / 2 + (chord ** 2) / (8 * sagitta);
-        // The radius of the arc.
-        const r = chord <= inner_dis ? (semicircle_radius +
-                (inner_dis - chord) / inner_dis * (loop_radius - semicircle_radius))
-                : r_for_sagitta;
-        return new Arc(origin, chord, chord <= inner_dis, r, angle);
+        const arc = runtimeFunction("ffi_runtime_arc_for_chord")(chord, loop_radius);
+        return new Arc(origin, chord, arc.major, arc.radius, angle, arc);
     }
 
     /// Redraw the label attached to the edge. Returns the mask associated to the label.
-    redraw_label(constants, tag_name) {
-        const { offset, angle } = constants;
-
-        const origin = this.determine_label_position(constants).add(offset).sub(new Point(
-            this.label.size.width / 2,
-            this.label.size.height / 2,
-        ));
+    redraw_label(scene, tag_name) {
+        const { label_origin: origin, label_pivot: pivot, label_rotation } = scene;
 
         // Draw the mask.
         return new DOM.SVGElement(tag_name, {
@@ -729,8 +643,7 @@ export class Arrow {
                 // The label should be horizontal for most alignments, but in the direction of the
                 // arrow for `OVER`.
                 this.label.alignment === CONSTANTS.LABEL_ALIGNMENT.OVER ? "" :
-                    `rotate(${-rad_to_deg(angle)} ${
-                        this.label.size.width / 2} ${this.label.size.height / 2})`
+                    `rotate(${label_rotation} ${pivot.x} ${pivot.y})`
             }`,
         });
     }

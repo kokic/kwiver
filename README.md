@@ -23,13 +23,3 @@ miniserve ./webui --port 8081
 Open `http://localhost:8081/`.
 
 Any static file server works as long as it serves `webui/` without rewriting paths. `miniserve` is just the documented default.
-
-## Verification
-
-Common local verification entrypoints:
-
-```sh
-moon test -v
-node scripts/local_regression.mjs
-node scripts/local_regression.mjs --smoke-only
-```

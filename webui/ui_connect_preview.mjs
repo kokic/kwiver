@@ -1,3 +1,26 @@
+import { runtimeFunction, runtimeSession } from './kwiver_bridge.mjs';
+
+function connectionId(ui, cell) {
+    if (cell === null) return -1;
+    const id = ui.kwiver_cell_id(cell);
+    if (id === null) throw new Error("[kwiver-only] ui.connect: missing runtime cell id");
+    return id;
+}
+
+export function validConnection(ui, source, target, reconnect = null) {
+    return runtimeFunction('ffi_runtime_connection_valid')(
+        runtimeSession(), connectionId(ui, source), connectionId(ui, target),
+        connectionId(ui, reconnect?.edge ?? null),
+    );
+}
+
+export function connectionPreview(ui, mode, pastThreshold = false) {
+    return JSON.parse(runtimeFunction('ffi_runtime_connection_preview_json')(
+        runtimeSession(), connectionId(ui, mode.source), connectionId(ui, mode.target),
+        connectionId(ui, mode.reconnect?.edge ?? null), mode.loop, pastThreshold,
+    ));
+}
+
 class ConnectPreview {
     constructor(ui) {
         this.ui = ui;
@@ -9,14 +32,6 @@ class ConnectPreview {
             return null;
         }
         return this.ui?.kwiver_runtime_edge_endpoint_cell?.(edge, end, runtime_by_id) ?? null;
-    }
-
-    committed_level_of(cell, runtime_by_id = null) {
-        if (!cell?.is_vertex?.() && !cell?.is_edge?.()) {
-            return null;
-        }
-        const runtime_level = this.ui?.kwiver_runtime_cell_level?.(cell, runtime_by_id);
-        return Number.isInteger(runtime_level) ? runtime_level : null;
     }
 
     committed_edge_options(edge, runtime_by_id = null) {
@@ -52,18 +67,6 @@ class ConnectPreview {
             throw new Error("[kwiver-only] ui.connect_preview.target: runtime endpoint snapshot invalid");
         }
         return target;
-    }
-
-    level_of(cell, runtime_by_id = null) {
-        const preview_level = this.preview_record_of(cell)?.level;
-        if (Number.isInteger(preview_level)) {
-            return preview_level;
-        }
-        const committed_level = this.committed_level_of(cell, runtime_by_id);
-        if (Number.isInteger(committed_level)) {
-            return committed_level;
-        }
-        throw new Error("[kwiver-only] ui.connect_preview.level: runtime cell snapshot invalid");
     }
 
     options_of(edge, runtime_by_id = null) {

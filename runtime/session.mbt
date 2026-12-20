@@ -89,11 +89,6 @@ fn runtime_state_json(
 }
 
 ///|
-fn runtime_action(action : String) -> String {
-  Json::object({ "action": Json::string(action) }).stringify()
-}
-
-///|
 fn runtime_command_protocol() -> String {
   "kwiver.command.v1"
 }
@@ -123,42 +118,6 @@ fn BrowserDemoSession::dispatch_json_safe(
 }
 
 ///|
-fn BrowserDemoSession::query_result(
-  self : BrowserDemoSession,
-  action : String,
-) -> Json? {
-  match
-    runtime_parse_json_object(self.dispatch_json_safe(runtime_action(action))) {
-    Some(root) => root.get("result")
-    None => None
-  }
-}
-
-///|
-fn BrowserDemoSession::payload(self : BrowserDemoSession) -> String {
-  match self.query_result("export_payload") {
-    Some(raw) => try @json.from_json(raw) catch { _ => "" }
-    None => ""
-  }
-}
-
-///|
-fn BrowserDemoSession::selection(self : BrowserDemoSession) -> Array[Int] {
-  match self.query_result("selection") {
-    Some(raw) => try @json.from_json(raw) catch { _ => [] }
-    None => []
-  }
-}
-
-///|
-fn BrowserDemoSession::all_cell_ids(self : BrowserDemoSession) -> Array[Int] {
-  match self.query_result("all_cell_ids_json") {
-    Some(raw) => try @json.from_json(raw) catch { _ => [] }
-    None => []
-  }
-}
-
-///|
 pub fn BrowserDemoSession::new() -> BrowserDemoSession {
   { runtime: ffi_runtime_new(), command_sequence: 0, }
 }
@@ -170,9 +129,9 @@ pub fn BrowserDemoSession::dispatch_command_json(
 ) -> String {
   // Session responses are stateful envelopes around the stateless runtime
   // dispatch API, so snapshot before/after state up front.
-  let before_payload = self.payload()
-  let before_selection = self.selection()
-  let before_cell_ids = self.all_cell_ids()
+  let before_payload = self.runtime.export_payload()
+  let before_selection = self.runtime.selection()
+  let before_cell_ids = self.runtime.all_cell_ids()
 
   let protocol = runtime_command_protocol()
   let mut origin : String? = None
@@ -235,9 +194,9 @@ pub fn BrowserDemoSession::dispatch_command_json(
     None => ()
   }
 
-  let after_payload = self.payload()
-  let after_selection = self.selection()
-  let after_cell_ids = self.all_cell_ids()
+  let after_payload = self.runtime.export_payload()
+  let after_selection = self.runtime.selection()
+  let after_cell_ids = self.runtime.all_cell_ids()
   let changed = before_payload != after_payload ||
     !runtime_int_arrays_equal(before_selection, after_selection) ||
     !runtime_int_arrays_equal(before_cell_ids, after_cell_ids)

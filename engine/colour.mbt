@@ -45,3 +45,9 @@ fn Colour::from_rgb(r : Int32, g : Int32, b : Int32) -> Colour {
 pub fn Colour::is_not_black(self : Colour) -> Bool {
   self.l > 0
 }
+
+///|
+pub fn Colour::same_as(self : Colour, other : Colour) -> Bool {
+  let exact = self.h == other.h && self.s == other.s && self.l == other.l && self.a == other.a
+  exact || (self.l == 0 && other.l == 0) || (self.l == 100 && other.l == 100)
+}

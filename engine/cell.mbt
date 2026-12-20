@@ -133,6 +133,11 @@ pub fn Edge::reconnected(
     ),
     source,
     target,
-    options: self.options.with_level(level),
+    // Only the default stroke count follows the topological level.
+    options: if self.options.level == self.cell.level {
+      self.options.with_level(level)
+    } else {
+      self.options
+    },
   }
 }

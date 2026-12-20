@@ -78,10 +78,7 @@ const ARROW_RENDER_CORNER_LENGTH : Double = 12.0
 const ARROW_RENDER_ENDPOINT_PADDING : Double = 1.0
 
 ///|
-const ARROW_RENDER_ARC_OUTER_DIS : Double = 96.0
-
-///|
-const ARROW_RENDER_ARC_INNER_DIS : Double = 64.0
+const ARROW_RENDER_HANDLE_RADIUS : Double = 14.0
 
 ///|
 const ARROW_RENDER_SQRT_2 : Double = 1.4142135623730951
@@ -179,30 +176,8 @@ fn arrow_render_curve(
 }
 
 ///|
-fn arrow_render_arc_for_chord(chord : Double, loop_radius : Double) -> Arc {
-  let semicircle_radius = ARROW_RENDER_ARC_INNER_DIS / 2.0
-  let boundary_dis = ARROW_RENDER_ARC_OUTER_DIS - ARROW_RENDER_ARC_INNER_DIS
-  let sagitta = if chord >= ARROW_RENDER_ARC_OUTER_DIS {
-    EPSILON
-  } else {
-    semicircle_radius * ((ARROW_RENDER_ARC_OUTER_DIS - chord) / boundary_dis)
-  }
-  let r_for_sagitta = sagitta / 2.0 + chord * chord / (8.0 * sagitta)
-  let r = if chord <= ARROW_RENDER_ARC_INNER_DIS {
-    semicircle_radius +
-    (ARROW_RENDER_ARC_INNER_DIS - chord) /
-    ARROW_RENDER_ARC_INNER_DIS *
-    (loop_radius - semicircle_radius)
-  } else {
-    r_for_sagitta
-  }
-  Arc::new(
-    arrow_render_zero_point(),
-    chord,
-    chord <= ARROW_RENDER_ARC_INNER_DIS,
-    r,
-    0.0,
-  )
+pub fn arrow_render_arc_for_chord(chord : Double, loop_radius : Double) -> Arc {
+  ArrowCurveModelConfig::default().arc_for_chord(chord, loop_radius, 0.0)
 }
 
 ///|
@@ -398,11 +373,11 @@ fn arrow_render_curve_path(
     ArrowRenderCurveData::Bezier(bezier) =>
       arrow_render_curve_by(
         commands,
-        Point::new(bezier.w / 2.0, bezier.h),
+        arrow_bezier_control(bezier.w, bezier.h),
         Point::new(bezier.w, 0.0),
       )
     ArrowRenderCurveData::Arc(arc) =>
-      if !arc.major && Double::abs(arc.sagitta) <= 1.0 {
+      if arrow_arc_straight(arc) {
         arrow_render_line_by(commands, Point::new(arc.chord, 0.0))
       } else {
         let radius = Double::abs(arc.radius)

@@ -1,3 +1,5 @@
+import { runtimeFunction } from "./kwiver_bridge.mjs";
+
 /// An enumeration type.
 export class Enum {
     constructor(name, ...variants) {
@@ -225,10 +227,15 @@ export class Encodable {
 }
 
 export class Colour extends Encodable {
-    constructor(h, s, l, a = 1, name = Colour.colour_name([h, s, l, a])) {
+    constructor(h, s, l, a = 1, name) {
         super();
         [this.h, this.s, this.l, this.a] = [h, s, l, a];
-        this.name = name;
+        this._name = name;
+    }
+
+    // Colours can be constructed before the runtime has loaded.
+    get name() {
+        return this._name === undefined ? Colour.colour_name(this.hsla()) : this._name;
     }
 
     static black() {
@@ -238,55 +245,7 @@ export class Colour extends Encodable {
     /// Returns a standard colour name associated to the `[h, s, l, a]` value, or `null` if none
     /// exists. Currently, this is only used to associate tooltips to colours swatches in the UI.
     static colour_name(hsla) {
-        const [h, s, l, a] = hsla;
-        if (a === 0) {
-            return "transparent";
-        }
-        if (a === 1 && l === 0) {
-            return "black";
-        }
-        if (a === 1 && l === 100) {
-            return "white";
-        }
-
-        switch (`${h}, ${s}, ${l}, ${a}`) {
-            // Most of the following colours match the CSS colour names. Those that do not have (*)
-            // next to them.
-            case "0, 100, 50, 1":
-                return "red";
-            case "30, 100, 50, 1":
-                return "orange"; // (*)
-            case "60, 100, 50, 1":
-                return "yellow";
-            case "120, 100, 50, 1":
-                return "green";
-            case "180, 100, 50, 1":
-                return "aqua";
-            case "240, 100, 50, 1":
-                return "blue";
-            case "270, 100, 50, 1": // (*)
-                return "purple";
-            case "300, 100, 50, 1":
-                return "magenta";
-            // The following do not match CSS colour names.
-            case "0, 60, 60, 1":
-                return "red chalk";
-            case "30, 60, 60, 1":
-                return "orange chalk";
-            case "60, 60, 60, 1":
-                return "yellow chalk";
-            case "120, 60, 60, 1":
-                return "green chalk";
-            case "180, 60, 60, 1":
-                return "aqua chalk";
-            case "240, 60, 60, 1":
-                return "blue chalk";
-            case "270, 60, 60, 1":
-                return "purple chalk";
-            case "300, 60, 60, 1":
-                return "magenta chalk";
-        }
-        return null;
+        return runtimeFunction("ffi_runtime_colour_name")(...hsla) || null;
     }
 
     hsla() {
@@ -294,24 +253,11 @@ export class Colour extends Encodable {
     }
 
     rgba() {
-        // Algorithm source: https://en.wikipedia.org/wiki/HSL_and_HSV#HSL_to_RGB_alternative.
-        const [h, s, l] = [this.h, this.s / 100, this.l / 100];
-        const a = s * Math.min(l, 1 - l);
-        const f = (n) => {
-            const k = (n + h / 30) % 12;
-            return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-        }
-        return [f(0) * 255, f(8) * 255, f(4) * 255, this.a].map((x) => Math.round(x));
+        return Array.from(runtimeFunction("ffi_runtime_colour_rgba")(this.h, this.s, this.l, this.a));
     }
 
     toJSON() {
-        if (this.a === 1) {
-            // For now, every colour has no transparency; even in the future, most
-            // arrows will be fully opaque, so no point encoding the `1` every time.
-            return [this.h, this.s, this.l];
-        } else {
-            return this.hsla();
-        }
+        return Array.from(runtimeFunction("ffi_runtime_colour_json")(...this.hsla()));
     }
 
     toString() {
@@ -324,12 +270,11 @@ export class Colour extends Encodable {
 
     /// Returns whether two colours are equal, ignoring names.
     eq(other) {
-        return this.h === other.h && this.s === other.s && this.l === other.l && this.a === other.a
-            || this.l === 0 && other.l === 0 || this.l === 100 && other.l === 100;
+        return runtimeFunction("ffi_runtime_colour_equal")(...this.hsla(), other.h, other.s, other.l, other.a);
     }
 
     is_not_black() {
-        return this.l > 0;
+        return runtimeFunction("ffi_runtime_colour_is_not_black")(...this.hsla());
     }
 }
 
@@ -337,15 +282,6 @@ export class Colour extends Encodable {
 /// the fragment identifier. If a parameter is found in both the query string and the fragment
 /// identifier, the query string parameter is prioritised.
 export function url_parameters() {
-    const data = new Map();
-    // Keep raw Base64 intact: URLSearchParams would decode `+` as a space.
-    for (const part of [window.location.hash, window.location.search]) {
-        for (const pair of part.slice(1).split("&")) {
-            if (!pair) continue;
-            const i = pair.indexOf("=");
-            if (i < 0) data.set(pair, undefined);
-            else data.set(pair.slice(0, i), pair.slice(i + 1));
-        }
-    }
-    return data;
+    const { hash, search } = window.location;
+    return new Map(JSON.parse(runtimeFunction("ffi_runtime_url_parameters")(hash, search)));
 }

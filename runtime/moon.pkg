@@ -2,10 +2,7 @@ import {
   "kokic/kwiver/engine",
   "kokic/kwiver/geometry",
   "moonbitlang/core/json",
+  "moonbitlang/core/math",
 }
-
-import {
-  "moonbitlang/core/test",
-} for "test"
 
 pkgtype(kind: "foreign_library")
