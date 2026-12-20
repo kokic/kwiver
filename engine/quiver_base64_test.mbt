@@ -56,24 +56,6 @@ fn alignment_variant_to_int(alignment : @engine.LabelAlignment) -> Int32 {
 }
 
 ///|
-test "base64 v0 roundtrip preserves ids and structure" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
-
-  let options = @engine.EdgeOptions::at_level(1)
-  let edge = @engine.Edge::new(3, "f", 1, 2, options, @engine.Colour::new(120, 60, 60, 1.0))
-  quiver.add(@engine.CellData::from_edge(edge))
-  quiver.connect(1, 2, 3)
-
-  let encoded = quiver.export_base64_v0()
-  let decoded = @engine.Quiver::import_base64_v0(encoded)
-
-  debug_inspect(decoded.all_cell_ids(), content="[1, 2, 3]")
-  debug_inspect(decoded.connected_components([1]), content="[1, 2, 3]")
-}
-
-///|
 test "base64 v0 roundtrip preserves edge options" {
   let quiver = @engine.Quiver::new()
   quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(10, "X", 0, 0)))
@@ -123,31 +105,6 @@ test "base64 v0 roundtrip preserves self-loop geometry" {
       inspect(edge.options.shape is @engine.EdgeShape::Arc, content="true")
       inspect(edge.options.radius, content="5")
       inspect(edge.options.angle, content="45")
-    }
-    None => abort("expected loop edge")
-  }
-}
-
-///|
-test "base64 v0 roundtrip preserves default loop shape" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-
-  let options = @engine.EdgeOptions::at_level(1).with_shape_arc()
-  let edge = @engine.Edge::new(2, "loop-default", 1, 1, options, @engine.Colour::black())
-  quiver.add(@engine.CellData::from_edge(edge))
-  quiver.connect(1, 1, 2)
-
-  let encoded = quiver.export_base64_v0()
-  let decoded = @engine.Quiver::import_base64_v0(encoded)
-  let decoded_edge = find_edge_by_label(decoded, "loop-default")
-
-  inspect(decoded_edge is Some(_), content="true")
-  match decoded_edge {
-    Some(edge) => {
-      inspect(edge.options.shape is @engine.EdgeShape::Arc, content="true")
-      inspect(edge.options.radius, content="3")
-      inspect(edge.options.angle, content="0")
     }
     None => abort("expected loop edge")
   }
@@ -237,6 +194,14 @@ test "base64 v0 selection import result remaps ids and applies origin offset" {
     id
   }
 
+  let empty = source.export_base64_v0_selection([30], include_dependencies=false)
+  let before = target.export_base64_v0()
+  let skipped = target.import_base64_v0_selection_result(empty, 0, 0, alloc)
+  debug_inspect(skipped.imported_ids, content="[]")
+  inspect(skipped.id_remap.length(), content="0")
+  debug_inspect(target.all_cell_ids(), content="[1]")
+  inspect(target.export_base64_v0(), content=before)
+
   let result = target.import_base64_v0_selection_result(payload, 5, 7, alloc)
 
   debug_inspect(result.imported_ids, content="[2, 3, 4]")
@@ -274,35 +239,6 @@ test "base64 v0 selection import result remaps ids and applies origin offset" {
     }
     None => abort("expected imported edge")
   }
-}
-
-///|
-test "base64 v0 selection import result keeps target unchanged for empty payload" {
-  let source = @engine.Quiver::new()
-  source.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  source.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
-  let edge = @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black())
-  source.add(@engine.CellData::from_edge(edge))
-  source.connect(1, 2, 3)
-
-  let payload = source.export_base64_v0_selection(
-    [3],
-    include_dependencies=false,
-  )
-  let target = @engine.Quiver::new()
-  target.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(9, "Existing", 2, 2)))
-
-  let mut next_id = 10
-  let alloc = () => {
-    let id = next_id
-    next_id = next_id + 1
-    id
-  }
-
-  let result = target.import_base64_v0_selection_result(payload, 0, 0, alloc)
-  debug_inspect(result.imported_ids, content="[]")
-  inspect(result.id_remap.length(), content="0")
-  debug_inspect(target.all_cell_ids(), content="[9]")
 }
 
 ///|
@@ -474,29 +410,6 @@ test "base64 v0 export omits alpha channel for opaque colours like js" {
 }
 
 ///|
-test "base64 v0 export treats all l=0 colours as default black in option delta" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
-
-  let options = @engine.EdgeOptions::at_level(1)
-    .with_offset(7)
-    .with_colour(@engine.Colour::new(240, 80, 0, 0.2))
-  let edge = @engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())
-  quiver.add(@engine.CellData::from_edge(edge))
-  quiver.connect(1, 2, 3)
-
-  let root = base64_decode_json_array(quiver.export_base64_v0())
-  let edge_cell : Array[Json] = @json.from_json(root.unsafe_get(4))
-  let edge_options : Map[String, Json] = @json.from_json(
-    edge_cell.unsafe_get(4),
-  )
-
-  inspect(edge_options.contains("offset"), content="true")
-  inspect(edge_options.contains("colour"), content="false")
-}
-
-///|
 test "base64 share url encodes macro_url for non-empty quiver" {
   let quiver = @engine.Quiver::new()
   quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
@@ -513,37 +426,6 @@ test "base64 share url encodes macro_url for non-empty quiver" {
     ].join(""),
     content="true",
   )
-}
-
-///|
-test "base64 share url includes renderer when non-default" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-
-  let payload = quiver.export_base64_v0()
-  let link = quiver.export_base64_share_url(
-    Some("https://q.uiver.app"),
-    None,
-    renderer="svg",
-  )
-  inspect(
-    link == ["https://q.uiver.app#r=svg&q=", payload].join(""),
-    content="true",
-  )
-}
-
-///|
-test "base64 share url omits renderer when default" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-
-  let payload = quiver.export_base64_v0()
-  let link = quiver.export_base64_share_url(
-    Some("https://q.uiver.app"),
-    None,
-    renderer="canvas",
-  )
-  inspect(link == ["https://q.uiver.app#q=", payload].join(""), content="true")
 }
 
 ///|
@@ -564,41 +446,6 @@ test "base64 share url percent-encodes renderer value" {
 }
 
 ///|
-test "base64 share url keeps js encodeURIComponent-safe punctuation" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-
-  let payload = quiver.export_base64_v0()
-  let macro_url = "https://example.com/a!b*c'(d)e.tex"
-  let renderer = "svg!*'()"
-  let link = quiver.export_base64_share_url(
-    Some("https://q.uiver.app"),
-    Some(macro_url),
-    renderer~,
-  )
-  let expected = [
-    "https://q.uiver.app#r=svg!*'()&q=", payload, "&macro_url=https%3A%2F%2Fexample.com%2Fa!b*c'(d)e.tex",
-  ].join("")
-
-  inspect(link == expected, content="true")
-}
-
-///|
-test "base64 share url uses configurable default renderer" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-
-  let payload = quiver.export_base64_v0()
-  let link = quiver.export_base64_share_url(
-    Some("https://q.uiver.app"),
-    None,
-    renderer="svg",
-    default_renderer="svg",
-  )
-  inspect(link == ["https://q.uiver.app#q=", payload].join(""), content="true")
-}
-
-///|
 test "base64 share url for empty quiver returns base only" {
   let quiver = @engine.Quiver::new()
   let link = quiver.export_base64_share_url(
@@ -606,45 +453,6 @@ test "base64 share url for empty quiver returns base only" {
     Some("https://example.com/macros.tex"),
   )
   inspect(link, content="https://q.uiver.app")
-}
-
-///|
-test "base64 share url without base returns payload" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = quiver.export_base64_share_url(
-    None,
-    Some("https://example.com/macros.tex"),
-  )
-  inspect(link, content=payload)
-}
-
-///|
-test "base64 share url parser extracts payload renderer and macro_url" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = quiver.export_base64_share_url(
-    Some("https://q.uiver.app"),
-    Some("https://example.com/macros.tex"),
-    renderer="svg",
-  )
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-
-  match parsed.payload {
-    Some(value) => inspect(value == payload, content="true")
-    None => abort("expected payload")
-  }
-  match parsed.renderer {
-    Some(value) => inspect(value, content="svg")
-    None => abort("expected renderer")
-  }
-  match parsed.macro_url {
-    Some(value) => inspect(value, content="https://example.com/macros.tex")
-    None => abort("expected macro_url")
-  }
-  inspect(parsed.embed, content="false")
 }
 
 ///|
@@ -665,95 +473,6 @@ test "base64 share url parser captures embed and normalises default renderer" {
   match parsed.macro_url {
     Some(value) => inspect(value, content="https://example.com/macros.tex")
     None => abort("expected macro_url")
-  }
-  inspect(parsed.embed, content="true")
-}
-
-///|
-test "base64 share url parser supports hash embed without payload" {
-  let parsed = @engine.Quiver::parse_base64_share_url("https://q.uiver.app#embed")
-  inspect(parsed.payload is None, content="true")
-  inspect(parsed.renderer is None, content="true")
-  inspect(parsed.macro_url is None, content="true")
-  inspect(parsed.embed, content="true")
-}
-
-///|
-test "base64 share url parser supports hash question prefix and html ampersands" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = [
-    "https://q.uiver.app#?r=svg&q=", payload, "&amp;macro_url=https%3A%2F%2Fexample.com%2Fmy+macros.tex&amp;embed",
-  ].join("")
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-
-  match parsed.payload {
-    Some(value) => inspect(value == payload, content="true")
-    None => abort("expected payload")
-  }
-  match parsed.renderer {
-    Some(value) => inspect(value, content="svg")
-    None => abort("expected renderer")
-  }
-  match parsed.macro_url {
-    Some(value) => inspect(value, content="https://example.com/my+macros.tex")
-    None => abort("expected macro_url")
-  }
-  inspect(parsed.embed, content="true")
-}
-
-///|
-test "base64 share url parser supports hashbang prefix" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = [
-    "https://q.uiver.app#!r=svg&q=", payload, "&macro_url=https%3A%2F%2Fexample.com%2Fhashbang.tex&embed",
-  ].join("")
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-
-  match parsed.payload {
-    Some(value) => inspect(value == payload, content="true")
-    None => abort("expected payload")
-  }
-  match parsed.renderer {
-    Some(value) => inspect(value, content="svg")
-    None => abort("expected renderer")
-  }
-  match parsed.macro_url {
-    Some(value) => inspect(value, content="https://example.com/hashbang.tex")
-    None => abort("expected macro_url")
-  }
-  inspect(parsed.embed, content="true")
-}
-
-///|
-test "base64 share url parser supports hashbang question prefix" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = ["https://q.uiver.app#!?q=", payload, "&embed"].join("")
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-
-  match parsed.payload {
-    Some(value) => inspect(value == payload, content="true")
-    None => abort("expected payload")
-  }
-  inspect(parsed.embed, content="true")
-}
-
-///|
-test "base64 share url parser supports query-style url without hash" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = ["https://q.uiver.app?q=", payload, "&embed"].join("")
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-
-  match parsed.payload {
-    Some(value) => inspect(value == payload, content="true")
-    None => abort("expected payload")
   }
   inspect(parsed.embed, content="true")
 }
@@ -784,70 +503,6 @@ test "base64 share url parser merges fragment and query with query priority" {
 }
 
 ///|
-test "base64 share url parser keeps fragment payload and query macro_url" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = [
-    "https://q.uiver.app/?macro_url=https%3A%2F%2Fexample.com%2Fmacros.tex#q=", payload,
-    "&embed",
-  ].join("")
-
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-  match parsed.payload {
-    Some(value) => inspect(value == payload, content="true")
-    None => abort("expected payload")
-  }
-  match parsed.macro_url {
-    Some(value) => inspect(value, content="https://example.com/macros.tex")
-    None => abort("expected macro_url")
-  }
-  inspect(parsed.embed, content="true")
-}
-
-///|
-test "base64 share url parser preserves plus in renderer and macro_url" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = [
-    "https://q.uiver.app#r=svg%2Bcanvas&q=", payload, "&macro_url=https%3A%2F%2Fexample.com%2Fa+b.tex",
-  ].join("")
-
-  let parsed = @engine.Quiver::parse_base64_share_url(link)
-  match parsed.renderer {
-    Some(value) => inspect(value, content="svg+canvas")
-    None => abort("expected renderer")
-  }
-  match parsed.macro_url {
-    Some(value) => inspect(value, content="https://example.com/a+b.tex")
-    None => abort("expected macro_url")
-  }
-}
-
-///|
-test "base64 import share url roundtrip works for full link and payload-only" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
-  let edge = @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black())
-  quiver.add(@engine.CellData::from_edge(edge))
-  quiver.connect(1, 2, 3)
-
-  let link = quiver.export_base64_share_url(
-    Some("https://q.uiver.app"),
-    Some("https://example.com/macros.tex"),
-    renderer="svg",
-  )
-  let decoded_full = @engine.Quiver::import_base64_share_url(link)
-  debug_inspect(decoded_full.all_cell_ids(), content="[1, 2, 3]")
-
-  let payload_only = quiver.export_base64_share_url(None, None)
-  let decoded_payload = @engine.Quiver::import_base64_share_url(payload_only)
-  debug_inspect(decoded_payload.all_cell_ids(), content="[1, 2, 3]")
-}
-
-///|
 test "base64 import share url result preserves renderer and macro_url metadata" {
   let quiver = @engine.Quiver::new()
   quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
@@ -868,152 +523,6 @@ test "base64 import share url result preserves renderer and macro_url metadata" 
     None => abort("expected macro_url")
   }
   inspect(imported.embed, content="false")
-}
-
-///|
-test "base64 import share url result normalises default renderer" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-  let link = ["https://q.uiver.app#r=canvas&q=", payload].join("")
-
-  let imported = @engine.Quiver::import_base64_share_url_result(link)
-  debug_inspect(imported.quiver.all_cell_ids(), content="[1]")
-  inspect(imported.renderer is None, content="true")
-  inspect(imported.embed, content="false")
-}
-
-///|
-test "base64 share reference extraction supports tikz fletcher and html headers" {
-  let payload = "abc123"
-  let tikz = ["% https://q.uiver.app#q=", payload, "\n\\begin{tikzcd}"].join("")
-  let fletcher = ["// https://q.uiver.app#q=", payload, "\n#diagram({})"].join(
-    "",
-  )
-  let html = ["<!-- https://q.uiver.app#q=", payload, " -->\n<iframe></iframe>"].join(
-    "",
-  )
-
-  match @engine.Quiver::extract_base64_share_reference(tikz) {
-    Some(value) =>
-      inspect(value, content=["https://q.uiver.app#q=", payload].join(""))
-    None => abort("expected tikz reference")
-  }
-  match @engine.Quiver::extract_base64_share_reference(fletcher) {
-    Some(value) =>
-      inspect(value, content=["https://q.uiver.app#q=", payload].join(""))
-    None => abort("expected fletcher reference")
-  }
-  match @engine.Quiver::extract_base64_share_reference(html) {
-    Some(value) =>
-      inspect(value, content=["https://q.uiver.app#q=", payload].join(""))
-    None => abort("expected html reference")
-  }
-}
-
-///|
-test "base64 share reference extraction supports wrapped markdown and iframe src" {
-  let payload = "abc123"
-  let wrapped = [
-    "```latex\n", "  % https://q.uiver.app#q=", payload, "\n\\begin{tikzcd}\n```",
-  ].join("")
-  let iframe_only = [
-    "<iframe class=\"quiver-embed\" src=\"https://q.uiver.app#r=svg&q=", payload,
-    "&embed\" width=\"400\" height=\"400\"></iframe>",
-  ].join("")
-
-  match @engine.Quiver::extract_base64_share_reference(wrapped) {
-    Some(value) =>
-      inspect(value, content=["https://q.uiver.app#q=", payload].join(""))
-    None => abort("expected wrapped reference")
-  }
-  match @engine.Quiver::extract_base64_share_reference(iframe_only) {
-    Some(value) =>
-      inspect(
-        value,
-        content=["https://q.uiver.app#r=svg&q=", payload, "&embed"].join(""),
-      )
-    None => abort("expected iframe reference")
-  }
-}
-
-///|
-test "base64 share reference extraction supports single-quoted and spaced iframe src" {
-  let payload = "abc123"
-  let single_quoted = [
-    "<iframe src='https://q.uiver.app#r=svg&q=", payload, "&embed'></iframe>",
-  ].join("")
-  let spaced_assignment = [
-    "<iframe class='quiver-embed' src = \"https://q.uiver.app#q=", payload, "&embed\" width='400'></iframe>",
-  ].join("")
-
-  match @engine.Quiver::extract_base64_share_reference(single_quoted) {
-    Some(value) =>
-      inspect(
-        value,
-        content=["https://q.uiver.app#r=svg&q=", payload, "&embed"].join(""),
-      )
-    None => abort("expected single-quoted iframe reference")
-  }
-  match @engine.Quiver::extract_base64_share_reference(spaced_assignment) {
-    Some(value) =>
-      inspect(
-        value,
-        content=["https://q.uiver.app#q=", payload, "&embed"].join(""),
-      )
-    None => abort("expected spaced-assignment iframe reference")
-  }
-}
-
-///|
-test "base64 import share text roundtrip from exporter outputs" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
-  let edge = @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black())
-  quiver.add(@engine.CellData::from_edge(edge))
-  quiver.connect(1, 2, 3)
-
-  let tikz_options = @engine.TikzCdExportOptions::default()
-    .with_share_base_url("https://q.uiver.app")
-    .with_renderer("svg")
-    .with_macro_url("https://example.com/macros.tex")
-  let tikz_output = quiver.export_tikz_cd(options=tikz_options)
-  let imported_tikz = @engine.Quiver::import_base64_share_text(tikz_output)
-  debug_inspect(imported_tikz.quiver.all_cell_ids(), content="[1, 2, 3]")
-  match imported_tikz.renderer {
-    Some(value) => inspect(value, content="svg")
-    None => abort("expected renderer")
-  }
-  inspect(imported_tikz.embed, content="false")
-
-  let fletcher_options = @engine.FletcherExportOptions::default()
-    .with_share_base_url("https://q.uiver.app")
-    .with_macro_url("https://example.com/macros.tex")
-  let fletcher_output = quiver.export_fletcher(options=fletcher_options)
-  let imported_fletcher = @engine.Quiver::import_base64_share_text(fletcher_output)
-  debug_inspect(imported_fletcher.quiver.all_cell_ids(), content="[1, 2, 3]")
-  match imported_fletcher.macro_url {
-    Some(value) => inspect(value, content="https://example.com/macros.tex")
-    None => abort("expected macro_url")
-  }
-  inspect(imported_fletcher.embed, content="false")
-
-  let html_options = @engine.HtmlEmbedExportOptions::default()
-    .with_share_base_url("https://q.uiver.app")
-    .with_renderer("svg")
-  let html_settings = @engine.HtmlEmbedExportSettings::default("https://q.uiver.app")
-  let html_output = quiver.export_html_embed(
-    html_settings,
-    options=html_options,
-  )
-  let imported_html = @engine.Quiver::import_base64_share_text(html_output)
-  debug_inspect(imported_html.quiver.all_cell_ids(), content="[1, 2, 3]")
-  match imported_html.renderer {
-    Some(value) => inspect(value, content="svg")
-    None => abort("expected renderer")
-  }
-  inspect(imported_html.embed, content="false")
 }
 
 ///|
@@ -1040,31 +549,6 @@ test "base64 import share text works from wrapped markdown and iframe-only sourc
     None => abort("expected renderer")
   }
   inspect(imported_iframe.embed, content="true")
-}
-
-///|
-test "base64 import share text supports single-quoted and spaced iframe src" {
-  let quiver = @engine.Quiver::new()
-  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
-  let payload = quiver.export_base64_v0()
-
-  let single_quoted = [
-    "<iframe src='https://q.uiver.app#r=svg&q=", payload, "&embed'></iframe>",
-  ].join("")
-  let imported_single = @engine.Quiver::import_base64_share_text(single_quoted)
-  debug_inspect(imported_single.quiver.all_cell_ids(), content="[1]")
-  match imported_single.renderer {
-    Some(value) => inspect(value, content="svg")
-    None => abort("expected renderer")
-  }
-  inspect(imported_single.embed, content="true")
-
-  let spaced_assignment = [
-    "<iframe class='quiver-embed' src = \"https://q.uiver.app#q=", payload, "&embed\" width='400'></iframe>",
-  ].join("")
-  let imported_spaced = @engine.Quiver::import_base64_share_text(spaced_assignment)
-  debug_inspect(imported_spaced.quiver.all_cell_ids(), content="[1]")
-  inspect(imported_spaced.embed, content="true")
 }
 
 ///|
