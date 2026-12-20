@@ -111,19 +111,17 @@ async function loadBridgeApi() {
   for (const candidate of candidates) {
     try {
       const mod = await import(candidate);
-      const hasSession = mod && typeof mod.ffi_runtime_session_new === "function";
-      const hasProtocol = mod && typeof mod.ffi_runtime_command_protocol === "function";
-      if (hasSession && hasProtocol) {
-        return { api: mod, candidate, loadErrors };
-      }
-
-      const missing = [];
-      if (!hasSession) {
-        missing.push("ffi_runtime_session_new");
-      }
-      if (!hasProtocol) {
-        missing.push("ffi_runtime_command_protocol");
-      }
+      const missing = [
+        "ffi_runtime_session_new",
+        "ffi_runtime_command_protocol",
+        "ffi_runtime_session_dispatch_command_json",
+        "ffi_runtime_math_renderer",
+        "ffi_runtime_label_size",
+        "ffi_runtime_latex_definitions",
+        "ffi_runtime_share_url",
+        "ffi_runtime_parse_share_url",
+      ].filter(name => typeof mod[name] !== "function");
+      if (!missing.length) return { api: mod, candidate, loadErrors };
       loadErrors.push(candidate + " (missing " + missing.join(", ") + ")");
     } catch (e) {
       loadErrors.push(candidate + ": " + String(e));
@@ -334,6 +332,32 @@ function bridgePureFunction(name, args) {
   } catch (_e) {
     return null;
   }
+}
+
+function runtimeJson(name, ...args) {
+  const raw = bridgePureFunction(name, args);
+  if (raw === null) throw new Error(`[kwiver-only] ${name} unavailable`);
+  return JSON.parse(raw);
+}
+
+export function kwiver_bridge_latex_definitions(text) {
+  return runtimeJson("ffi_runtime_latex_definitions", text);
+}
+
+export function kwiver_bridge_math_renderer(name) {
+  return runtimeJson("ffi_runtime_math_renderer", typeof name === "string" ? name : "");
+}
+
+export function kwiver_bridge_label_size(vertex, width, height, cellSize) {
+  return runtimeJson("ffi_runtime_label_size", vertex, width, height, cellSize);
+}
+
+export function kwiver_bridge_parse_share_url(url) {
+  return runtimeJson("ffi_runtime_parse_share_url", url);
+}
+
+export function kwiver_bridge_switch_renderer(from, to) {
+  return dispatchCommandResult("switch_renderer", { from, to }, "ui.renderer");
 }
 
 function bridgePurePoint(name, args) {
@@ -1099,17 +1123,6 @@ function colourToJson(colour) {
   return null;
 }
 
-function rendererFromSettings(settings, options) {
-  const fromOptions = options && typeof options.renderer === "string"
-    ? options.renderer
-    : null;
-  if (fromOptions) {
-    return fromOptions;
-  }
-  const fromSettings = settingValue(settings, "quiver.renderer", "katex");
-  return typeof fromSettings === "string" && fromSettings !== "" ? fromSettings : "katex";
-}
-
 function base64UrlPrefix() {
   if (
     typeof window === "undefined"
@@ -1123,7 +1136,7 @@ function base64UrlPrefix() {
 
 function shareOptions(settings, options) {
   return {
-    renderer: rendererFromSettings(settings, options),
+    renderer: options?.renderer || settingValue(settings, "quiver.renderer", ""),
     macro_text: options?.macro_text || undefined,
     macro_url: options?.macro_text == null ? options?.macro_url || undefined : undefined,
   };
@@ -1407,15 +1420,13 @@ export function kwiver_bridge_export(format, settings, options, definitions) {
       if (!envelope) return null;
       const prefix = base64UrlPrefix();
       const { renderer, macro_text, macro_url } = shareOptions(settings, options);
-      if (envelope.after?.cell_ids?.length === 0 && !macro_text && !macro_url) {
-        return { data: prefix, metadata: {} };
-      }
-      const payload = commandResultPayload(envelope.result, envelope.after);
-      if (!payload) return null;
-      const render = renderer === "katex" ? "" : `r=${renderer}&`;
-      const macros = macro_text ? `&macros=${encodeURIComponent(macro_text)}`
-        : macro_url ? `&macro_url=${encodeURIComponent(macro_url)}` : "";
-      return { data: `${prefix}#${render}q=${payload}${macros}`, metadata: {} };
+      const payload = envelope.after?.cell_ids?.length === 0
+        ? "" : commandResultPayload(envelope.result, envelope.after);
+      if (payload === null) return null;
+      const data = bridgePureFunction("ffi_runtime_share_url", [
+        prefix, payload, renderer, macro_text ?? "", macro_url ?? "",
+      ]);
+      return data === null ? null : { data, metadata: {} };
     }
     default:
       return null;
@@ -1962,17 +1973,15 @@ export function kwiver_bridge_arrow_render_plan_local(
   );
 }
 
-export function kwiver_bridge_import_tikz_result(input, settings) {
+export function kwiver_bridge_import_tikz_result(input) {
   if (typeof input !== "string") {
     return null;
   }
 
-  const renderer = rendererFromSettings(settings, null);
   const envelope = dispatchCommandEnvelope({
     action: "import_text_auto_json",
     input,
     origin: "ui.bridge.import",
-    default_renderer: renderer,
   });
   if (!envelope) {
     return null;
@@ -1995,6 +2004,7 @@ export function kwiver_bridge_import_tikz_result(input, settings) {
   return {
     ok,
     payload: typeof payload === "string" && payload !== "" ? payload : null,
+    renderer: result?.renderer,
     macro_text: result?.macro_text,
     macro_url: result?.macro_url,
     error,

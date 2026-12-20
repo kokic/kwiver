@@ -55,14 +55,6 @@ fn runtime_dispatch_action_name(root : Map[String, Json]) -> String raise {
 }
 
 ///|
-fn runtime_dispatch_input_json(root : Map[String, Json]) -> String {
-  match root.get("input") {
-    Some(input) => input.stringify()
-    None => "{}"
-  }
-}
-
-///|
 fn runtime_dispatch_optional_string(
   root : Map[String, Json],
   key : String,
@@ -82,15 +74,6 @@ fn runtime_dispatch_optional_bool(
     Some(Json::True) => Some(true)
     Some(Json::False) => Some(false)
     _ => None
-  }
-}
-
-///|
-fn runtime_dispatch_raw_input(root : Map[String, Json]) -> String {
-  match root.get("input") {
-    Some(Json::String(value)) => value
-    Some(value) => value.stringify()
-    None => ""
   }
 }
 
@@ -196,49 +179,6 @@ fn runtime_dispatch_result_ok(result : Json) -> Bool {
       }
     _ => false
   }
-}
-
-///|
-fn runtime_dispatch_error_message_from_json(value : Json) -> String? {
-  match value {
-    Json::String(message) => Some(message)
-    Json::Object(root) =>
-      match root.get("message") {
-        Some(Json::String(message)) => Some(message)
-        _ => None
-      }
-    _ => None
-  }
-}
-
-///|
-fn runtime_import_result_failure_message(result : Json) -> String? {
-  match result {
-    Json::Object(root) =>
-      match root.get("ok") {
-        Some(Json::False) =>
-          match root.get("error") {
-            Some(raw_error) =>
-              match runtime_dispatch_error_message_from_json(raw_error) {
-                Some(message) => Some(message)
-                None => Some("import failed")
-              }
-            None => Some("import failed")
-          }
-        _ => None
-      }
-    _ => None
-  }
-}
-
-///|
-fn runtime_is_import_action(action : String) -> Bool {
-  action == "import_text_auto_json" ||
-  action == "import_share_url_json" ||
-  action == "import_share_text_json" ||
-  action == "import_tikz_cd_json" ||
-  action == "import_fletcher_json" ||
-  action == "import_html_embed_json"
 }
 
 ///|
@@ -1719,8 +1659,27 @@ pub fn BrowserRuntime::export_selection(
 }
 
 ///|
+fn BrowserRuntime::render_tikz_result(
+  self : BrowserRuntime,
+  settings : @engine.TikzCdExportSettings,
+  options : @engine.TikzCdExportOptions,
+  definitions : @engine.TikzCdExportDefinitions,
+) -> @engine.TikzCdExportResult {
+  self.adapter.quiver.export_tikz_cd_result(
+    browser_share=true,
+    settings~,
+    options=options.with_renderer(browser_renderer_name(options.renderer)),
+    definitions~,
+  )
+}
+
+///|
 pub fn BrowserRuntime::render_tikz(self : BrowserRuntime) -> String {
-  @engine.ffi_adapter_export_tikz_cd(self.adapter).data
+  self.render_tikz_result(
+    @engine.TikzCdExportSettings::default(),
+    @engine.TikzCdExportOptions::default(),
+    @engine.TikzCdExportDefinitions::default(),
+  ).data
 }
 
 ///|
@@ -1730,11 +1689,19 @@ pub fn BrowserRuntime::render_tikz_json(
   options~ : @engine.TikzCdExportOptions = @engine.TikzCdExportOptions::default(),
   definitions~ : @engine.TikzCdExportDefinitions = @engine.TikzCdExportDefinitions::default(),
 ) -> String {
-  @engine.ffi_adapter_export_tikz_cd_json(
-    self.adapter,
+  self.render_tikz_result(settings, options, definitions).to_json_string()
+}
+
+///|
+fn BrowserRuntime::render_fletcher_result(
+  self : BrowserRuntime,
+  settings : @engine.FletcherExportSettings,
+  options : @engine.FletcherExportOptions,
+) -> @engine.FletcherExportResult {
+  self.adapter.quiver.export_fletcher_result(
+    browser_share=true,
     settings~,
-    options~,
-    definitions~,
+    options=options.with_renderer(browser_renderer_name(options.renderer)),
   )
 }
 
@@ -1744,7 +1711,7 @@ pub fn BrowserRuntime::render_fletcher(
   settings~ : @engine.FletcherExportSettings = @engine.FletcherExportSettings::default(),
   options~ : @engine.FletcherExportOptions = @engine.FletcherExportOptions::default(),
 ) -> String {
-  @engine.ffi_adapter_export_fletcher(self.adapter, settings~, options~)
+  self.render_fletcher_result(settings, options).data
 }
 
 ///|
@@ -1753,7 +1720,11 @@ pub fn BrowserRuntime::render_html_embed(
   settings : @engine.HtmlEmbedExportSettings,
   options~ : @engine.HtmlEmbedExportOptions = @engine.HtmlEmbedExportOptions::default(),
 ) -> String {
-  @engine.ffi_adapter_export_html_embed(self.adapter, settings, options~)
+  self.adapter.quiver.export_html_embed(
+    settings,
+    browser_share=true,
+    options=options.with_renderer(browser_renderer_name(options.renderer)),
+  )
 }
 
 ///|
@@ -1767,159 +1738,125 @@ pub fn BrowserRuntime::import_payload(
 }
 
 ///|
+fn BrowserRuntime::finish_import(
+  self : BrowserRuntime,
+  imported : @engine.QuiverUiImportResult,
+) -> @engine.QuiverUiImportResult {
+  if imported.ok {
+    self.selected_ids = []
+    if imported.from_share_url {
+      return imported.with_renderer(browser_renderer_name(imported.renderer))
+    }
+  }
+  imported
+}
+
+///|
 pub fn BrowserRuntime::import_share_url(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer~ : String = @engine.BROWSER_DEFAULT_RENDERER,
 ) -> @engine.QuiverUiImportResult raise {
-  let imported = @engine.ffi_adapter_import_share_url(
-    self.adapter,
-    input,
-    default_renderer~,
-  )
-  if imported.ok {
-    self.selected_ids = []
-  }
-  imported
+  self.finish_import(self.adapter.import_share_url(input, default_renderer~))
 }
 
 ///|
 pub fn BrowserRuntime::import_share_url_json(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer? : String,
 ) -> String raise {
-  self.import_share_url(input, default_renderer~).to_json_string()
+  self.import_share_url(input, default_renderer?).to_json_string()
 }
 
 ///|
 pub fn BrowserRuntime::import_share_text(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer~ : String = @engine.BROWSER_DEFAULT_RENDERER,
 ) -> @engine.QuiverUiImportResult raise {
-  let imported = @engine.ffi_adapter_import_share_text(
-    self.adapter,
-    input,
-    default_renderer~,
-  )
-  if imported.ok {
-    self.selected_ids = []
-  }
-  imported
+  self.finish_import(self.adapter.import_share_text(input, default_renderer~))
 }
 
 ///|
 pub fn BrowserRuntime::import_share_text_json(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer? : String,
 ) -> String raise {
-  self.import_share_text(input, default_renderer~).to_json_string()
+  self.import_share_text(input, default_renderer?).to_json_string()
 }
 
 ///|
 pub fn BrowserRuntime::import_text_auto(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer~ : String = @engine.BROWSER_DEFAULT_RENDERER,
 ) -> @engine.QuiverUiImportResult raise {
-  let imported = @engine.ffi_adapter_import_text_auto(
-    self.adapter,
-    input,
-    default_renderer~,
-  )
-  if imported.ok {
-    self.selected_ids = []
-  }
-  imported
+  self.finish_import(self.adapter.import_text_auto(input, default_renderer~))
 }
 
 ///|
 pub fn BrowserRuntime::import_text_auto_json(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer? : String,
 ) -> String raise {
-  self.import_text_auto(input, default_renderer~).to_json_string()
+  self.import_text_auto(input, default_renderer?).to_json_string()
 }
 
 ///|
 pub fn BrowserRuntime::import_tikz_cd(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer~ : String = @engine.BROWSER_DEFAULT_RENDERER,
 ) -> @engine.QuiverUiImportResult {
-  let imported = @engine.ffi_adapter_import_tikz_cd(
-    self.adapter,
-    input,
-    default_renderer~,
-  )
-  if imported.ok {
-    self.selected_ids = []
-  }
-  imported
+  self.finish_import(self.adapter.import_tikz_cd(input, default_renderer~))
 }
 
 ///|
 pub fn BrowserRuntime::import_tikz_cd_json(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer? : String,
 ) -> String {
-  self.import_tikz_cd(input, default_renderer~).to_json_string()
+  self.import_tikz_cd(input, default_renderer?).to_json_string()
 }
 
 ///|
 pub fn BrowserRuntime::import_fletcher(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer~ : String = @engine.BROWSER_DEFAULT_RENDERER,
 ) -> @engine.QuiverUiImportResult raise {
-  let imported = @engine.ffi_adapter_import_fletcher(
-    self.adapter,
-    input,
-    default_renderer~,
-  )
-  if imported.ok {
-    self.selected_ids = []
-  }
-  imported
+  self.finish_import(self.adapter.import_fletcher(input, default_renderer~))
 }
 
 ///|
 pub fn BrowserRuntime::import_fletcher_json(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer? : String,
 ) -> String raise {
-  self.import_fletcher(input, default_renderer~).to_json_string()
+  self.import_fletcher(input, default_renderer?).to_json_string()
 }
 
 ///|
 pub fn BrowserRuntime::import_html_embed(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer~ : String = @engine.BROWSER_DEFAULT_RENDERER,
 ) -> @engine.QuiverUiImportResult raise {
-  let imported = @engine.ffi_adapter_import_html_embed(
-    self.adapter,
-    input,
-    default_renderer~,
-  )
-  if imported.ok {
-    self.selected_ids = []
-  }
-  imported
+  self.finish_import(self.adapter.import_html_embed(input, default_renderer~))
 }
 
 ///|
 pub fn BrowserRuntime::import_html_embed_json(
   self : BrowserRuntime,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer? : String,
 ) -> String raise {
-  self.import_html_embed(input, default_renderer~).to_json_string()
+  self.import_html_embed(input, default_renderer?).to_json_string()
 }
 
 ///|
@@ -1957,8 +1894,14 @@ pub fn BrowserRuntime::dispatch_json(
 ) -> String raise {
   let root : Map[String, Json] = @json.from_json(@json.parse(action_json))
   let action = runtime_dispatch_action_name(root)
-  let input_json = runtime_dispatch_input_json(root)
-
+  let (input_json, raw_input) = match root.get("input") {
+    Some(input) => {
+      let json = input.stringify()
+      (json, if input is Json::String(text) { text } else { json })
+    }
+    None => ("{}", "")
+  }
+  let mut imported : @engine.QuiverUiImportResult? = None
   let mut ok = true
   let mut result : Json = Json::null()
   let mut error : String? = None
@@ -1966,6 +1909,16 @@ pub fn BrowserRuntime::dispatch_json(
   match action {
     "add_vertex_json" => result = @json.parse(self.add_vertex_json(input_json))
     "add_edge_json" => result = @json.parse(self.add_edge_json(input_json))
+    "switch_renderer" =>
+      match root.get("input") {
+        Some({ "from": String(from), "to": String(to), .. }) =>
+          result = browser_int_array_json(
+            self.switch_renderer(
+              MathRenderer::parse(from), MathRenderer::parse(to),
+            ),
+          )
+        _ => fail("switch_renderer expects string fields from and to")
+      }
     "set_label_json" => result = @json.parse(self.set_label_json(input_json))
     "set_label_colour_json" =>
       result = @json.parse(self.set_label_colour_json(input_json))
@@ -2004,72 +1957,12 @@ pub fn BrowserRuntime::dispatch_json(
       let payload = runtime_dispatch_payload_input(root)
       result = Json::string(self.import_payload(payload))
     }
-    "import_text_auto_json" => {
-      let raw_input = runtime_dispatch_raw_input(root)
-      let default_renderer = match
-        runtime_dispatch_optional_string(root, "default_renderer") {
-        Some(value) => value
-        None => "canvas"
-      }
-      result = @json.parse(
-        self.import_text_auto_json(raw_input, default_renderer~),
-      )
-    }
-    "import_share_url_json" => {
-      let raw_input = runtime_dispatch_raw_input(root)
-      let default_renderer = match
-        runtime_dispatch_optional_string(root, "default_renderer") {
-        Some(value) => value
-        None => "canvas"
-      }
-      result = @json.parse(
-        self.import_share_url_json(raw_input, default_renderer~),
-      )
-    }
-    "import_share_text_json" => {
-      let raw_input = runtime_dispatch_raw_input(root)
-      let default_renderer = match
-        runtime_dispatch_optional_string(root, "default_renderer") {
-        Some(value) => value
-        None => "canvas"
-      }
-      result = @json.parse(
-        self.import_share_text_json(raw_input, default_renderer~),
-      )
-    }
-    "import_tikz_cd_json" => {
-      let raw_input = runtime_dispatch_raw_input(root)
-      let default_renderer = match
-        runtime_dispatch_optional_string(root, "default_renderer") {
-        Some(value) => value
-        None => "canvas"
-      }
-      result = @json.parse(
-        self.import_tikz_cd_json(raw_input, default_renderer~),
-      )
-    }
-    "import_fletcher_json" => {
-      let raw_input = runtime_dispatch_raw_input(root)
-      let default_renderer = match
-        runtime_dispatch_optional_string(root, "default_renderer") {
-        Some(value) => value
-        None => "canvas"
-      }
-      result = @json.parse(
-        self.import_fletcher_json(raw_input, default_renderer~),
-      )
-    }
-    "import_html_embed_json" => {
-      let raw_input = runtime_dispatch_raw_input(root)
-      let default_renderer = match
-        runtime_dispatch_optional_string(root, "default_renderer") {
-        Some(value) => value
-        None => "canvas"
-      }
-      result = @json.parse(
-        self.import_html_embed_json(raw_input, default_renderer~),
-      )
-    }
+    "import_text_auto_json" => imported = Some(self.import_text_auto(raw_input))
+    "import_share_url_json" => imported = Some(self.import_share_url(raw_input))
+    "import_share_text_json" => imported = Some(self.import_share_text(raw_input))
+    "import_tikz_cd_json" => imported = Some(self.import_tikz_cd(raw_input))
+    "import_fletcher_json" => imported = Some(self.import_fletcher(raw_input))
+    "import_html_embed_json" => imported = Some(self.import_html_embed(raw_input))
     "paste_selection_json" => {
       let input : Map[String, Json] = @json.from_json(
         browser_json_required_field(root, "input"),
@@ -2206,20 +2099,23 @@ pub fn BrowserRuntime::dispatch_json(
       )
       result = browser_int_array_json(self.connected_components(roots))
     }
-    "render_tikz_json" => {
+    "render_tikz" | "render_tikz_json" => {
       let input = runtime_dispatch_input_object_or_empty(root)
       let settings = runtime_dispatch_tikz_settings_from_input(input)
       let options = runtime_dispatch_tikz_options_from_input(input)
       let definitions = runtime_dispatch_tikz_definitions_from_input(input)
-      result = @json.parse(
-        self.render_tikz_json(settings~, options~, definitions~),
-      )
+      let exported = self.render_tikz_result(settings, options, definitions)
+      result = if action == "render_tikz" {
+        Json::string(exported.data)
+      } else {
+        exported.to_json()
+      }
     }
     "render_fletcher" => {
       let input = runtime_dispatch_input_object_or_empty(root)
       let settings = runtime_dispatch_fletcher_settings_from_input(input)
       let options = runtime_dispatch_fletcher_options_from_input(input)
-      let exported = self.adapter.quiver.export_fletcher_result(settings~, options~)
+      let exported = self.render_fletcher_result(settings, options)
       result = if runtime_dispatch_optional_bool(input, "include_metadata") != Some(true) {
         Json::string(exported.data)
       } else {
@@ -2237,7 +2133,6 @@ pub fn BrowserRuntime::dispatch_json(
       let settings = runtime_dispatch_html_settings_from_input(input, options)
       result = Json::string(self.render_html_embed(settings, options~))
     }
-    "render_tikz" => result = Json::string(self.render_tikz())
     "export_payload" => result = Json::string(self.export_payload())
     "export_selection" => {
       let input = runtime_dispatch_input_object_or_empty(root)
@@ -2264,13 +2159,11 @@ pub fn BrowserRuntime::dispatch_json(
     }
   }
 
-  if ok && runtime_is_import_action(action) {
-    match runtime_import_result_failure_message(result) {
-      Some(message) => {
-        ok = false
-        error = Some(message)
-      }
-      None => ()
+  if imported is Some(value) {
+    ok = value.ok
+    result = value.to_json()
+    if !ok {
+      error = Some(value.error.map(e => e.message).unwrap_or("import failed"))
     }
   }
 

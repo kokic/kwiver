@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ffi_runtime_share_url } from "../_build/js/release/build/runtime/runtime.js";
 
 import {
   kwiver_bridge_add_edge_json,
@@ -54,6 +55,7 @@ const COMMAND_PROTOCOL = "kwiver.command.v1";
 
 function mockApiFromResponder(responder) {
   return {
+    ffi_runtime_share_url,
     ffi_runtime_session_new() {
       return { session: "mock" };
     },

@@ -304,33 +304,6 @@ export class Colour extends Encodable {
         return [f(0) * 255, f(8) * 255, f(4) * 255, this.a].map((x) => Math.round(x));
     }
 
-    /// `r`, `g`, `b` are expected to take values in `0` to `255`.
-    static from_rgba(r, g, b, a = 1) {
-        // Algorithm source: https://en.wikipedia.org/wiki/HSL_and_HSV#Formal_derivation
-        [r, g, b] = [r, g, b].map((x) => x / 255);
-        const max = Math.max(r, g, b);
-        const min = Math.min(r, g, b);
-        const range = max - min;
-        let h = 0; // Default hue (if undefined).
-        if (range !== 0) {
-            switch (max) {
-                case r:
-                    h = ((g - b) / range) % 6;
-                    break;
-                case g:
-                    h = ((b - r) / range) + 2;
-                    break;
-                case b:
-                    h = ((r - g) / range) + 4;
-                    break;
-            }
-        }
-        const l = (max + min) / 2;
-        const s = l === 0 || l === 1 ? 0 : range / (1 - Math.abs(2 * l - 1));
-
-        return new Colour(...[h * 60, s * 100, l * 100].map((x) => Math.round(x)), a);
-    }
-
     toJSON() {
         if (this.a === 1) {
             // For now, every colour has no transparency; even in the future, most
@@ -347,36 +320,6 @@ export class Colour extends Encodable {
 
     css() {
         return `hsla(${this.h}, ${this.s}%, ${this.l}%, ${this.a})`;
-    }
-
-    /// Returns the LaTeX code corresponding to a HSL colour.
-    latex(latex_colours, parenthesise = false) {
-        // If the colour has a specific name in LaTeX (e.g. because it is predefined, or has been
-        // imported), use that.
-        let latex_name = null;
-        const name = Colour.colour_name(this.hsla());
-        if (["black", "red", "green", "blue", "white"].includes(name)) {
-            latex_name = name;
-        } else {
-            // We currently eagerly pick whichever LaTeX colour matches this one. This means that if
-            // there are multiple names for the same colour, we may not pick the correct one. It
-            // would be possible to correct this by saving colour names, rather than just colour
-            // values.
-            for (const [name, colour] of latex_colours) {
-                if (colour.eq(this)) {
-                    latex_name = name;
-                    break;
-                }
-            }
-        }
-        if (latex_name !== null) {
-            return parenthesise ? `{${latex_name}}` : latex_name;
-        }
-
-        // Otherwise, fall back to a colour code.
-        // Alpha is currently not supported.
-        const [r, g, b, /* a */] = this.rgba();
-        return `{rgb,255:red,${r};green,${g};blue,${b}}`;
     }
 
     /// Returns whether two colours are equal, ignoring names.

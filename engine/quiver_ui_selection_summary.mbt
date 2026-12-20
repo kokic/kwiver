@@ -68,6 +68,7 @@ pub fn QuiverUiAdapter::selection_summary_json(
 }
 
 ///|
+#export_name("ffi_adapter_selection_summary_json")
 pub fn ffi_adapter_selection_summary_json(
   adapter : QuiverUiAdapter,
   roots : Array[Int32],

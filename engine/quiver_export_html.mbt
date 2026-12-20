@@ -175,6 +175,7 @@ fn html_embed_url(
   quiver : Quiver,
   settings : HtmlEmbedExportSettings,
   options : HtmlEmbedExportOptions,
+  browser_share : Bool,
 ) -> String {
   let share_base_url = match options.share_base_url {
     Some(url) => Some(url)
@@ -185,56 +186,18 @@ fn html_embed_url(
     options.macro_url,
     macro_text?=options.macro_text,
     renderer?=options.renderer,
+    browser_share~,
   )
 }
 
 ///|
-fn html_embed_extract_src(input : String) -> String? {
-  let single_quote = Int32::to_byte(39)
-  let is_space = (byte : Byte) => byte == b' ' || byte == b'\t'
-
-  for raw_line_view in input.split("\n") {
-    let line = raw_line_view.to_owned()
-    let bytes = @utf8.encode(line)
-    let mut i = 0
-    while i + 2 < bytes.length() {
-      if bytes.unsafe_get(i) == b's' &&
-        bytes.unsafe_get(i + 1) == b'r' &&
-        bytes.unsafe_get(i + 2) == b'c' {
-        let mut j = i + 3
-        while j < bytes.length() && is_space(bytes.unsafe_get(j)) {
-          j = j + 1
-        }
-        if j >= bytes.length() || bytes.unsafe_get(j) != b'=' {
-          i = i + 1
-          continue
-        }
-        j = j + 1
-        while j < bytes.length() && is_space(bytes.unsafe_get(j)) {
-          j = j + 1
-        }
-        if j >= bytes.length() {
-          i = i + 1
-          continue
-        }
-        let quote = bytes.unsafe_get(j)
-        if quote != b'"' && quote != single_quote {
-          i = i + 1
-          continue
-        }
-        j = j + 1
-        let value_start = j
-        while j < bytes.length() && bytes.unsafe_get(j) != quote {
-          j = j + 1
-        }
-        if j < bytes.length() {
-          return Some(line.unsafe_substring(start=value_start, end=j))
-        }
-      }
-      i = i + 1
+fn html_embed_share_reference(input : String) -> String {
+  for line in input.split("\n") {
+    if base64_extract_iframe_src_reference(line) is Some(src) {
+      return src
     }
   }
-  None
+  Quiver::extract_base64_share_reference(input).unwrap_or(input)
 }
 
 ///|
@@ -242,9 +205,10 @@ pub fn Quiver::export_html_embed(
   self : Quiver,
   settings : HtmlEmbedExportSettings,
   options~ : HtmlEmbedExportOptions = HtmlEmbedExportOptions::default(),
+  browser_share~ : Bool = false,
 ) -> String {
-  let url = html_embed_url(self, settings, options)
-  let embed = if self.is_empty() { "#embed" } else { "&embed" }
+  let url = html_embed_url(self, settings, options, browser_share)
+  let embed = if url.contains("#") { "&embed" } else { "#embed" }
   let theme = if options.dark_theme { "&theme=dark" } else { "" }
   let scale = if options.scale == 0.0 { "" } else { "&scale=\{options.scale}" }
   let (width, height) = if settings.fixed_size {
@@ -276,15 +240,10 @@ pub fn Quiver::import_html_embed_result(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> Base64ShareImportResult raise {
-  let reference = match html_embed_extract_src(input) {
-    Some(url) => url
-    None =>
-      match Quiver::extract_base64_share_reference(input) {
-        Some(value) => value
-        None => input
-      }
-  }
-  Quiver::import_base64_share_url_result(reference, default_renderer~)
+  Quiver::import_base64_share_url_result(
+    html_embed_share_reference(input),
+    default_renderer~,
+  )
 }
 
 ///|

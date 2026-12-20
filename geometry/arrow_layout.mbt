@@ -80,6 +80,27 @@ pub fn ArrowLayoutConfig::default() -> ArrowLayoutConfig {
 }
 
 ///|
+pub fn ArrowLayoutConfig::label_size(
+  self : ArrowLayoutConfig,
+  is_vertex : Bool,
+  width : Double,
+  height : Double,
+  default_cell_size : Double,
+) -> (Double, Double) {
+  let padding = self.label_padding * 2.0
+  fn size(measured : Double) -> Double {
+    if is_vertex {
+      Double::max(default_cell_size / 2.0, measured + padding)
+    } else if measured > 0.0 {
+      measured + padding
+    } else {
+      measured
+    }
+  }
+  (size(width), size(height))
+}
+
+///|
 pub struct ArrowLayoutEndpoints {
   start : CurvePoint
   end : CurvePoint

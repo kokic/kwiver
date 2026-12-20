@@ -17,6 +17,10 @@ import {
 import {
     kwiver_bridge_cell_records_for_ids,
     kwiver_bridge_import_payload_json,
+    kwiver_bridge_label_size,
+    kwiver_bridge_latex_definitions,
+    kwiver_bridge_parse_share_url,
+    kwiver_bridge_switch_renderer,
     kwiver_bridge_ready,
     kwiver_bridge_status,
     kwiver_bridge_export_payload,
@@ -58,8 +62,6 @@ Object.assign(CONSTANTS, {
     MAXIMUM_CELL_LEVEL: 4,
     /// The width of the dashed grid lines.
     GRID_BORDER_WIDTH: 2,
-    /// The padding of the content area of a vertex.
-    CONTENT_PADDING: 8,
     /// How much (horizontal and vertical) space (in pixels) in the SVG to give around the arrow
     /// (to account for artefacts around the drawing).
     SVG_PADDING: 6,
@@ -69,8 +71,6 @@ Object.assign(CONSTANTS, {
     CURVE_HEIGHT: 24,
     /// How many pixels each unit of loop radius corresponds to.
     LOOP_HEIGHT: 16,
-    /// How many pixels of padding to place around labels on edges.
-    EDGE_LABEL_PADDING: 8,
     /// How much padding to try to keep around the focus point when moving it via the keyboard
     /// (in pixels).
     VIEW_PADDING: 128,
@@ -87,8 +87,6 @@ Object.assign(CONSTANTS, {
     /// Minimum and maximum zoom levels.
     MIN_ZOOM: -2.5,
     MAX_ZOOM: 1,
-    // The default engine for rendering mathematics. The options are `katex` and `typst`.
-    DEFAULT_RENDERER: "katex",
     // Preamble used to render the Typst labels.
     TYPST_PREAMBLE: "#set page(width: auto, height: auto, margin: 0em)\n#set text(font: \"New Computer Modern\", 32pt)\n",
     // Fletcher version.
@@ -707,7 +705,7 @@ class UI {
         this.toolbar = new Toolbar();
 
         // LaTeX macro definitions.
-        this.macros = new Map();
+        this.macros = kwiver_bridge_latex_definitions("").macros;
 
         // LaTeX colour definitions.
         this.colours = new Map();
@@ -3303,10 +3301,21 @@ class UI {
         this.panel.dismiss_port_pane(this);
     }
 
-    /// Returns definitions of macros and colours that are recognised by LaTeX.
+    set_renderer(name, persist = false) {
+        this.settings.set_renderer(name, persist);
+        const renderer = this.settings.renderer.name;
+        this.element.query_selector('select[name="renderer"]').element.value = renderer;
+        if (renderer === "typst") load_typst(this);
+    }
+
+    apply_share_settings({ renderer, macro_text, macro_url }) {
+        if (renderer != null) this.set_renderer(renderer);
+        if (macro_text != null) this.load_inline_macros(macro_text);
+        else if (macro_url) this.load_macros_from_url(macro_url);
+    }
+
     definitions() {
-        const { macros, colours } = this;
-        return { macros, colours };
+        return { colours: this.colours };
     }
 
     /// Returns options that are not saved persistently in `settings`, but are used to modify
@@ -4016,11 +4025,9 @@ class UI {
         // A helper function for creating a new vertex, as there are
         // several actions that can trigger the creation of a vertex.
         const create_vertex = (position) => {
-            const renderer = this.settings.get("quiver.renderer");
-            const label = renderer === "typst" ? "bullet" : "\\bullet";
             return this.kwiver_create_vertex(
                 position,
-                label,
+                this.settings.renderer.default_label,
                 Colour.black(),
                 "ui.create.vertex",
             );
@@ -5609,78 +5616,6 @@ class UI {
         return false;
     }
 
-    /// Resizes a label to fit within a cell.
-    resize_label(cell, label) {
-        // How wide, relative to the cell, a label can be. This needs to be smaller than
-        // 1.0 to leave room for arrows between cells, as cells are immediately adjacent.
-        const MAX_LABEL_WIDTH = 0.8;
-        // The text scaling decrement size. Must be strictly between 0 and 1.
-        const LABEL_SCALE_STEP = 0.9;
-
-        let max_width;
-        if (cell.is_vertex()) {
-            max_width = this.cell_size(this.cell_width, cell.position.x) * MAX_LABEL_WIDTH;
-        } else {
-            const source = cell.kwiver_render_source();
-            const target = cell.kwiver_render_target();
-            if (!source || !target) {
-                return 0;
-            }
-            const offset_for = (endpoint) => {
-                if (endpoint.is_vertex()) {
-                    return this.centre_offset_from_position(endpoint.position);
-                } else {
-                    return endpoint.offset;
-                }
-            };
-            // Calculate the distance between the endpoints.
-            const length = offset_for(target).sub(offset_for(source)).length();
-            max_width = length * MAX_LABEL_WIDTH;
-        }
-
-        // If vertices are too large (or too small), we resize the grid to fit them.
-        if (cell.is_vertex()) {
-            this.update_cell_size(
-                cell,
-                label.offsetWidth,
-                label.offsetHeight,
-            );
-        }
-
-        // Reset the label font size for edges, to reduce overlap.
-        if (cell.is_edge()) {
-            label.style.fontSize = "";
-            // Ensure that the label fits within the cell by dynamically resizing it.
-            while (label.offsetWidth > max_width) {
-                const new_size = parseFloat(
-                    window.getComputedStyle(label).fontSize,
-                ) * LABEL_SCALE_STEP;
-                label.style.fontSize = `${new_size}px`;
-            }
-        }
-
-        return [label.offsetWidth, label.offsetHeight];
-    }
-
-    /// Returns the declared macros in a format amenable to passing to KaTeX.
-    latex_macros() {
-        const macros = {
-            // By default, we override these built-in KaTeX macros, as they are typically
-            // undesirable for category theory.
-            "\\set": null,
-            "\\Set": null,
-        };
-        for (const [name, { definition }] of this.macros) {
-            // Arities are implicit in KaTeX.
-            macros[name] = definition;
-        }
-        // Disable newlines in KaTeX.
-        // This doesn't work as intended, because we want to be able to use newlines in some
-        // commands like `\substack`, but KaTeX doesn't redefine newlines for such commands.
-        // macros["\\\\"] = "\\";
-        return macros;
-    }
-
     // A helper method for displaying error banners.
     // `type` can be used to selectively dismiss such errors (using the `type` argument on
     // `dismiss_error`).
@@ -5977,91 +5912,11 @@ class UI {
     /// Load macros and colours from a string. Macros will be expanded in any LaTeX label, whilst
     /// colours appear as a palette group in the colour panel.
     load_macros(definitions) {
-        // Here, we ignore `{` and `}` around the command name, but later we check that
-        // the brackets at least match.
-        const newcommand = /^\\((?:re)?newcommand|DeclareMathOperator)(\*?)\{?\\([a-zA-Z]+)\}?(?:\[(\d)\])?\{(.*)\}$/;
-        // It's not clear exactly what the rules for colour names is, so we accept a sensible
-        // subset. We don't accept `cmyk` for now. We don't validate values in the regex.
-        const definecolor = /^\\definecolor\{([a-zA-Z0-9\-]+)\}\{(rgb|RGB|gray|HTML)\}\{((?:\d+(?:\.\d+)?)(?:,(?:\d+(?:\.\d+)?))*|[a-fA-F\d]{6})\}$/;
-
-        const macros = new Map();
-        const colours = new Map();
-
-        for (let line of definitions.split("\n")) {
-            line = line.trim();
-            if (line === "" || line.startsWith("%")) {
-                // Skip empty lines and comments.
-                continue;
-            }
-
-            let match = line.match(newcommand);
-            // Check we either have ``{\commandname}` or `\commandname`, but not mismatched
-            // brackets.
-            if (match !== null && /^\\((re)?newcommand|DeclareMathOperator)\*?(\{\\[a-zA-Z]+\}|\\[a-zA-Z]+[^\}])/.test(line)) {
-                const [, kind, star, command, arity = 0, definition] = match;
-                if (kind === "DeclareMathOperator" && typeof match[4] !== "undefined") {
-                    console.warn(`Operators defined with \`\\DeclareMathOperator\` may take no arguments.`);
-                } else {
-                    macros.set(`\\${command}`, {
-                        definition: kind === "DeclareMathOperator" ? `\\operatorname${star}{${definition}}` : definition,
-                        arity,
-                    });
-                    continue;
-                }
-            }
-
-            match = line.replace(/\s/g, "").match(definecolor);
-            if (match !== null) {
-                const [, name, model, value] = match;
-                const values = value.split(",").map((x) => parseFloat(x));
-                let colour = null;
-                switch (model) {
-                    case "rgb":
-                        if (values.length === 3 && values.every((x) => x <= 1)) {
-                            colour = Colour.from_rgba(...values.map((x) => Math.round(x * 255)));
-                        }
-                        break;
-                    case "RGB":
-                        if (values.length === 3 && values.every((x) => {
-                            return x <= 255 && Number.isInteger(x);
-                        })) {
-                            colour = Colour.from_rgba(...values);
-                        }
-                        break;
-                    case "gray":
-                        if (values.length === 1 && values[0] <= 1) {
-                            colour = new Colour(0, 0, Math.round(values[0] * 100));
-                        }
-                        break;
-                    case "HTML":
-                        const hex = /^([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i;
-                        const components = value.match(hex);
-                        if (components !== null) {
-                            colour = Colour.from_rgba(
-                                parseInt(components[1], 16),
-                                parseInt(components[2], 16),
-                                parseInt(components[3], 16),
-                            );
-                        }
-                        break;
-                    default:
-                        console.warn(`Encountered unrecognised colour model: \`${model}\``);
-                        continue;
-                }
-                if (colour !== null) {
-                    colour.name = name;
-                    colours.set(name, colour);
-                } else {
-                    console.warn(`Ignoring invalid colour specification for \`${name}\``);
-                }
-                continue;
-            }
-
-            // We should have hit a `continue` by now, unless we couldn't parse the line.
-            console.warn(`Ignoring unrecognised definition: \`${line}\``);
-        }
+        const { macros, colours, warnings } = kwiver_bridge_latex_definitions(definitions);
+        for (const warning of warnings) console.warn(warning);
         this.macros = macros;
-        this.colours = colours;
+        this.colours = new Map(colours.map(([name, h, s, l, a]) =>
+            [name, new Colour(h, s, l, a, name)]));
 
         // Rerender all the existing labels with the new macro definitions.
         for (const cell of this.view_all_cells()) {
@@ -8771,7 +8626,6 @@ class Panel {
                                 ui,
                                 format,
                                 text,
-                                ui.settings,
                             );
                             // We delay before checking the diagnostics, because some diagnostics
                             // can only be generated after a delay, e.g. diagnostics for `shorten`,
@@ -9374,86 +9228,20 @@ class Panel {
         const renderer_select = new DOM.Element("select", { name: "renderer" })
             .listen("change", (event) => {
                 const renderer = event.target.value;
-                ui.settings.set("quiver.renderer", renderer);
-
-                const previous_bullet = `${renderer === "typst" ? "\\" : ""}bullet`;
-                const new_bullet = `${renderer === "typst" ? "" : "\\"}bullet`;
-                if (!ui.view_is_empty()) {
-                    const runtime_before_by_id = ui.kwiver_runtime_cells_by_id();
-                    if (runtime_before_by_id === null) {
-                        throw new Error("[kwiver-only] ui.renderer: runtime snapshot unavailable");
-                    }
-                    const label_updates = [];
-                    for (const vertex of ui.view_vertices()) {
-                        const runtime_label = ui.kwiver_runtime_cell_label(
-                            vertex,
-                            runtime_before_by_id,
+                const envelope = kwiver_bridge_switch_renderer(ui.settings.renderer.name, renderer);
+                if (!envelope) throw new Error("[kwiver-only] ui.renderer: switch failed");
+                ui.set_renderer(renderer, true);
+                if (envelope.result.length) {
+                    const runtime = ui.kwiver_runtime_cells_by_id();
+                    const cells = ui.kwiver_js_cells_by_id();
+                    for (const id of envelope.result) {
+                        UI.kwiver_apply_runtime_cell_snapshot(
+                            ui, cells.get(id), runtime.get(id), "ui.renderer", false, false, false,
                         );
-                        if (runtime_label === null) {
-                            throw new Error("[kwiver-only] ui.renderer: runtime label snapshot invalid");
-                        }
-                        if (runtime_label === previous_bullet) {
-                            label_updates.push({
-                                cell: vertex,
-                                from: runtime_label,
-                                to: new_bullet,
-                            });
-                        }
                     }
-
-                    if (label_updates.length > 0) {
-                        const label_envelope = ui.kwiver_history_set_label(
-                            label_updates,
-                            "to",
-                        );
-                        if (label_envelope === null) {
-                            throw new Error("[kwiver-only] ui.renderer: set_label dispatch failed");
-                        }
-
-                        const runtime_after_by_id = ui.kwiver_runtime_cells_by_id();
-                        if (runtime_after_by_id === null) {
-                            throw new Error("[kwiver-only] ui.renderer: runtime snapshot unavailable");
-                        }
-
-                        for (const label_update of label_updates) {
-                            const runtime_cell = runtime_after_by_id.get(label_update.cell.kwiver_id);
-                            if (!runtime_cell || typeof runtime_cell.label !== "string") {
-                                throw new Error("[kwiver-only] ui.renderer: runtime label snapshot invalid");
-                            }
-                            if (runtime_cell.label !== label_update.to) {
-                                throw new Error("[kwiver-only] ui.renderer: runtime label mismatch");
-                            }
-                            UI.kwiver_apply_runtime_cell_snapshot(
-                                ui,
-                                label_update.cell,
-                                runtime_cell,
-                                "ui.renderer",
-                            );
-                        }
-
-                        if (!ui.kwiver_apply_runtime_selection_from_envelope(label_envelope)) {
-                            throw new Error("[kwiver-only] ui.renderer: selection sync failed");
-                        }
-                    }
+                    ui.panel.update(ui);
                 }
-
-                const label_rerender = () => {
-                    ui.view_all_cells().forEach((cell) => ui.panel.render_maths(ui, cell));
-                };
-
-                switch (renderer) {
-                    case "katex":
-                        // KaTeX is always loaded, so we can immediately rerender.
-                        label_rerender();
-                        break;
-
-                    case "typst":
-                        // We must load Typst before rendering.
-                        load_typst(ui).then((_) => {
-                            label_rerender();
-                        });
-                        break;
-                }
+                ui.view_all_cells().forEach((cell) => ui.panel.render_maths(ui, cell));
             });
 
         // Add the options to the `<select>`.
@@ -9706,8 +9494,11 @@ class Panel {
             return;
         }
         const render_label = () => cell.kwiver_render_label();
-
-        const update_label_transformation = (mode = CONSTANTS.DEFAULT_RENDERER) => {
+        const renderer = ui.settings.renderer.name;
+        // A renderer switch can finish before an earlier SVG or font request.
+        const stale = () => renderer !== ui.settings.renderer.name;
+        const update_label_transformation = () => {
+            if (stale()) return;
             if (cell.is_edge()) {
                 // Resize the bounding box for the label.
                 // In Firefox, the bounding rectangle for the KaTeX element seems to be sporadically
@@ -9715,7 +9506,7 @@ class Panel {
                 cell.render(ui);
                 let width = 0;
                 let height = 0;
-                switch (mode) {
+                switch (renderer) {
                     case "katex":
                         const katex_element = label.query_selector(".katex, .katex-error");
                         [width, height] = [
@@ -9735,20 +9526,16 @@ class Panel {
                         break;
                 }
                 cell.arrow.label.size = new Dimensions(
-                    width + (width > 0 ? CONSTANTS.EDGE_LABEL_PADDING * 2 : 0),
-                    height + (height > 0 ? CONSTANTS.EDGE_LABEL_PADDING * 2 : 0),
+                    ...kwiver_bridge_label_size(false, width, height, ui.default_cell_size),
                 );
                 // Rerender the edge with the new label.
                 cell.render(ui);
             } else {
-                cell.resize_content(ui, ui.resize_label(cell, label.element));
+                cell.recalculate_size(ui);
 
-                // 1-cells take account of the dimensions of the cell label to be drawn snugly,
-                // so if the label is resized, the edges need to be redrawn.
-                // During first construction a vertex may not yet be fully runtime-linked. In that
-                // window there cannot be any dependent edges to rerender yet, so we can safely
-                // skip the dependency query until the runtime id exists.
-                if (Number.isInteger(cell.kwiver_id)) {
+                // During import the runtime already knows about edges whose views do not
+                // exist yet. The import pass renders them after registering all cells.
+                if (!ui.buffer_updates && Number.isInteger(cell.kwiver_id)) {
                     const edges_to_render = ui.kwiver_require_runtime_transitive_dependency_cells(
                         [cell],
                         true,
@@ -9764,19 +9551,19 @@ class Panel {
             }
         };
 
-        const renderer = ui.settings.get("quiver.renderer");
         switch (renderer) {
             case "katex":
                 // Render the label with KaTeX.
                 // Currently all errors are disabled, so we don't wrap this in a try-catch block.
                 KaTeX.then((katex) => {
+                    if (stale()) return;
                     katex.render(
                         render_label().replace(/\$/g, "\\$"),
                         label.element,
                         {
                             throwOnError: false,
                             errorColor: "var(--ui-error)",
-                            macros: ui.latex_macros(),
+                            macros: { ...ui.macros },
                             trust: (context) => ["\\href", "\\url", "\\includegraphics"]
                                 .includes(context.command),
                         },
@@ -9788,7 +9575,7 @@ class Panel {
                     // Therefore, we need to wait until all the fonts used in the document (i.e. the
                     // KaTeX-specific ones, which are the only ones that may not have been loaded
                     // yet) have been loaded.
-                    document.fonts.ready.then(() => update_label_transformation());
+                    document.fonts.ready.then(update_label_transformation);
                 });
                 break;
 
@@ -9796,9 +9583,10 @@ class Panel {
                 // First, show the raw Typst code as a placeholder. In practice, this will only be
                 // visible when Typst is loading.
                 label.clear().add(new DOM.Element("pre", { "class": "breathe" }).add(render_label()));
-                update_label_transformation(renderer);
+                update_label_transformation();
                 // Render the label with Typst. then clause must got a svg(in text), not an error
-                TypstQueue.render(`${render_label()}`).then((result) => {
+                TypstQueue.render(render_label()).then((result) => {
+                    if (stale()) return;
                     const template = new DOM.Element("template");
                     template.element.innerHTML = result;
                     const svg = new DOM.Element(template.element.content.firstChild);
@@ -9818,17 +9606,19 @@ class Panel {
                         width: bbox.width,
                         height: bbox.height,
                     });
-                    update_label_transformation(renderer);
+                    update_label_transformation();
                     // We can afford to hide the loading screen on the first render instead of the
                     // last, because rendering is almost instantaneous (it is loading Typst for the
                     // first time that takes a long time).
-                    ui.element.query_selector(".loading-screen").class_list.add("hidden");
+                    finish_loading();
                 }).catch(() => {
+                    if (stale()) return;
                     // Display a malformed label with the `.typst-error` class, like with KaTeX.
                     // This error must be handled outside of the Promise queue, because some visible
                     // hint should be provided for the user.
                     label.replace(new DOM.Div({ class: "typst-error" }).add(render_label()));
-                    update_label_transformation(renderer);
+                    update_label_transformation();
+                    finish_loading();
                 });
                 break;
         }
@@ -11753,7 +11543,7 @@ export class Vertex extends Cell {
         });
 
         if (construct) {
-            ui.panel.render_maths(ui, this);
+            if (!ui.buffer_updates) ui.panel.render_maths(ui, this);
         } else {
             // The vertex may have moved, in which case we need to update the size of the grid cell
             // in which the vertex now lives, as the grid cell may now need to be resized.
@@ -11770,18 +11560,11 @@ export class Vertex extends Cell {
         this.resize_content(ui, [offsetWidth, offsetHeight]);
     }
 
-    /// Get the size of the cell content.
-    content_size(ui, sizes) {
-        const [width, height] = sizes;
-        return new Dimensions(
-            Math.max(ui.default_cell_size / 2, width + CONSTANTS.CONTENT_PADDING * 2),
-            Math.max(ui.default_cell_size / 2, height + CONSTANTS.CONTENT_PADDING * 2),
-        );
-    }
-
     /// Resize the cell content to match the label width.
-    resize_content(ui, sizes) {
-        const size = this.content_size(ui, sizes);
+    resize_content(ui, [width, height]) {
+        const size = new Dimensions(
+            ...kwiver_bridge_label_size(true, width, height, ui.default_cell_size),
+        );
         this.content_element.set_style({
             width: `${size.width}px`,
             height: `${size.height}px`,
@@ -12048,6 +11831,12 @@ const TypstQueue = new class extends PromiseQueue {
     }
 };
 
+function finish_loading() {
+    document.removeEventListener("keydown", cancel);
+    document.removeEventListener("keyup", cancel);
+    document.querySelector(".loading-screen").classList.add("hidden");
+}
+
 // Load the Typst library as an ES6 module when invoked. Unlike KaTeX, this is on the heavier side,
 // and so we don't wait for it.
 const load_typst = (ui) => {
@@ -12069,7 +11858,7 @@ const load_typst = (ui) => {
         UI.display_error("Typst failed to load.");
         // Remove the loading screen.
         if (ui.settings.get("quiver.renderer") === "typst") {
-            ui.element.query_selector(".loading-screen").class_list.add("hidden");
+            finish_loading();
         }
     });
     // Load the WASM binaries into memory, to reduce the delay between the user typing something
@@ -12088,6 +11877,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const bridge_ready = await kwiver_bridge_ready(2000);
     if (!bridge_ready) {
+        finish_loading();
         const bridge_status = kwiver_bridge_status();
         UI.display_error(KWIVER_BRIDGE_UNAVAILABLE_DISPLAY_ERROR);
         throw new Error(kwiver_bridge_unavailable_error(bridge_status));
@@ -12098,8 +11888,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     const ui = new UI(body);
     ui.initialise();
 
-    const load_quiver_from_query_string = () => {
+    const import_diagram = () => {
         const query_data = url_parameters();
+        const share = kwiver_bridge_parse_share_url(window.location.href);
 
         // Set the initial zoom level based on the `scale` parameter.
         let scale;
@@ -12118,7 +11909,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         // The `embed` parameter means that we should disable all UI elements and user interaction,
         // because the diagram is being displayed in an `<iframe>`.
-        const embedded = query_data.has("embed");
+        const embedded = share.embed;
         if (embedded) {
             ui.switch_mode(new UIMode.Embedded());
         }
@@ -12135,141 +11926,80 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         ui.switch_theme(theme);
 
-        // Set the renderer if it has been explicitly specified.
-        if (query_data.has("r")) {
-            const renderer = query_data.get("r");
-            if (["katex", "typst"].includes(renderer)) {
-                ui.settings.set("quiver.renderer", renderer);
-                ui.element.query_selector('select[name="renderer"]').element.value = renderer;
-            } else {
-                UI.display_error("Unknown renderer.");
-            }
+        if (share.renderer == null) ui.set_renderer();
+        ui.apply_share_settings(share);
+
+        if (share.payload == null) return;
+
+        // Decode the diagram through runtime first, then hydrate JS UI from canonical payload.
+        if (share.payload === "") {
+            throw new Error("[kwiver-only] ui.bootstrap.query: missing payload");
         }
 
-        // We only load Typst if it is specified in the query parameters or if no renderer is
-        // specified in the query parameters, but user was using Typst the last time they used
-        // quiver (so that it is stored in the user settings).
-        if (ui.settings.get("quiver.renderer") === "typst") {
-            load_typst(ui);
+        const imported_payload = kwiver_bridge_import_payload_json(
+            share.payload,
+            "ui.bootstrap.query",
+        );
+        if (
+            !imported_payload
+            || typeof imported_payload.payload !== "string"
+            || imported_payload.payload === ""
+        ) {
+            throw new Error("[kwiver-only] ui.bootstrap.query: import_payload failed");
         }
 
-        // If there is `q` parameter in the query string, try to decode it as a diagram.
-        if (query_data.has("q")) {
-            const dismiss_loading_screen = () => {
-                const hide_loading_screen = () => {
-                    ui.element.query_selector(".loading-screen").class_list.add("hidden");
-                };
-                // Dismiss the loading screen. We do this after a `delay` so that the loading
-                // screen captures any keyboard and pointer events that occurred during loading
-                // (since they are queued up while the diagram loading code is processing). We
-                // don't actually remove it, because JavaScript's timing can be a bit
-                // inconsistent under load.
-                delay(() => {
-                    document.removeEventListener("keydown", cancel);
-                    document.removeEventListener("keyup", cancel);
-                    switch (ui.settings.get("quiver.renderer")) {
-                        case "katex":
-                            // We only hide the loading screen after all the (KaTeX) fonts have been
-                            // loaded. This ensures that the diagram will have been rendered
-                            // correctly by the time we reveal it.
-                            document.fonts.ready.then(hide_loading_screen);
-                            break;
+        const runtime_snapshot = kwiver_bridge_snapshot("ui.bootstrap.query.snapshot");
+        const runtime_cells_after_import = runtime_snapshot === null
+            ? null
+            : kwiver_bridge_cell_records_for_ids(
+                runtime_snapshot.cell_ids,
+                "ui.bootstrap.query.cell_records",
+                runtime_snapshot,
+            );
+        ui.kwiver_import_runtime_cells(
+            runtime_cells_after_import,
+            "ui.bootstrap.query",
+        );
+        const runtime_selection = Array.isArray(imported_payload.after?.selection)
+            ? imported_payload.after.selection
+            : [];
+        if (!ui.kwiver_apply_runtime_selection(runtime_selection)) {
+            throw new Error("[kwiver-only] ui.bootstrap.query: selection sync failed");
+        }
+        // Adjust the diagram scale to fit the screen in embedded view.
+        // However, we have to be careful to only do this if the user
+        // hasn't already set the scale explicitly.
+        if (embedded && !Number.isFinite(scale)) {
+            ui.scale_to_fit();
+        }
+    };
 
-                        case "typst":
-                            // Because Typst takes some time to load, we only hide the loading
-                            // screen if the diagram is empty; otherwise, the loading screen is
-                            // hidden when the Typst labels render.
-                            if (ui.view_is_empty()) {
-                                Typst.then(hide_loading_screen);
-                            }
-                            break;
-                    }
-                });
-            };
-
-            try {
-                // Decode the diagram through runtime first, then hydrate JS UI from canonical payload.
-                const requested_payload = query_data.get("q");
-                if (typeof requested_payload !== "string" || requested_payload === "") {
-                    throw new Error("[kwiver-only] ui.bootstrap.query: missing payload");
+    const load_quiver_from_query_string = () => {
+        try {
+            import_diagram();
+            // Let queued input drain before releasing the loading screen. Nonempty
+            // Typst diagrams hide it when the first label finishes rendering.
+            delay(() => {
+                if (ui.settings.renderer.name === "katex") {
+                    document.fonts.ready.then(finish_loading);
+                } else if (ui.view_is_empty()) {
+                    finish_loading();
                 }
-
-                const imported_payload = kwiver_bridge_import_payload_json(
-                    requested_payload,
-                    "ui.bootstrap.query",
-                );
-                if (
-                    !imported_payload
-                    || typeof imported_payload.payload !== "string"
-                    || imported_payload.payload === ""
-                ) {
-                    throw new Error("[kwiver-only] ui.bootstrap.query: import_payload failed");
-                }
-
-                const runtime_snapshot = kwiver_bridge_snapshot("ui.bootstrap.query.snapshot");
-                const runtime_cells_after_import = runtime_snapshot === null
-                    ? null
-                    : kwiver_bridge_cell_records_for_ids(
-                        runtime_snapshot.cell_ids,
-                        "ui.bootstrap.query.cell_records",
-                        runtime_snapshot,
-                    );
-                ui.kwiver_import_runtime_cells(
-                    runtime_cells_after_import,
-                    "ui.bootstrap.query",
-                );
-                const runtime_selection = Array.isArray(imported_payload.after?.selection)
-                    ? imported_payload.after.selection
-                    : [];
-                if (!ui.kwiver_apply_runtime_selection(runtime_selection)) {
-                    throw new Error("[kwiver-only] ui.bootstrap.query: selection sync failed");
-                }
-                // Embedded definitions take precedence; never start a competing URL request.
-                if (query_data.has("macros")) {
-                    ui.load_inline_macros(decodeURIComponent(query_data.get("macros")));
-                } else if (query_data.has("macro_url")) {
-                    ui.load_macros_from_url(decodeURIComponent(query_data.get("macro_url")));
-                }
-                // Adjust the diagram scale to fit the screen in embedded view.
-                // However, we have to be careful to only do this if the user
-                // hasn't already set the scale explicitly.
-                if (embedded && !Number.isFinite(scale)) {
-                    ui.scale_to_fit();
-                }
-                dismiss_loading_screen();
-            } catch (error) {
-                if (ui.view_is_empty()) {
-                    UI.display_error(
-                        "The saved diagram was malformed and could not be loaded."
-                    );
-                } else {
-                    // The importer will try to recover from errors, so we may have been mostly
-                    // successful.
-                    UI.display_error(
-                        "The saved diagram was malformed and may have been loaded incorrectly."
-                    );
-                }
-                dismiss_loading_screen();
-                // Rethrow the error so that it can be reported in the console.
-                throw error;
-            }
+            });
+        } catch (error) {
+            finish_loading();
+            UI.display_error(ui.view_is_empty()
+                ? "The saved diagram was malformed and could not be loaded."
+                : "The saved diagram was malformed and may have been loaded incorrectly.");
+            console.error(error);
         }
     };
 
     // Immediately load the KaTeX library as an ES6 module (regardless of the current renderer).
-    KaTeX = import("./KaTeX/katex.mjs").then((module) => {
-        // KaTeX is fast enough to be worth waiting for, but not
-        // immediately available. In this case, we delay loading
-        // the quiver until the library has loaded.
-        load_quiver_from_query_string();
-        return module.default;
-    }).catch(() => {
-        // Handle KaTeX not loading (somewhat) gracefully.
+    KaTeX = import("./KaTeX/katex.mjs").then(module => module.default);
+    KaTeX.then(load_quiver_from_query_string, () => {
+        finish_loading();
         UI.display_error("KaTeX failed to load.");
-        // Remove the loading screen.
-        if (ui.settings.get("quiver.renderer") === "katex") {
-            ui.element.query_selector(".loading-screen").class_list.add("hidden");
-        }
     });
 
     // Load the style sheet needed for KaTeX.

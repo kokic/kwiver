@@ -1,24 +1,24 @@
 ///|
 test "selection panel state derives arrow inspector semantics" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 4, 0)
-  let edge_id = ffi_adapter_add_edge(
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 4, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(
     adapter,
     source_id,
     target_id,
     label="f",
-    options=EdgeOptions::at_level(4)
+    options=@engine.EdgeOptions::at_level(4)
       .with_label_alignment_right()
       .with_label_position(80)
       .with_offset(11)
       .with_curve(-3)
       .with_shorten(6, 4)
-      .with_colour(Colour::new(120, 100, 25, 1.0))
+      .with_colour(@engine.Colour::new(120, 100, 25, 1.0))
       .with_style_tail("hook", side="top")
       .with_style_body("cell")
       .with_style_head("harpoon", side="bottom"),
-    label_colour=Colour::new(240, 100, 50, 1.0),
+    label_colour=@engine.Colour::new(240, 100, 50, 1.0),
   )
 
   let state = adapter.selection_panel_state([edge_id])
@@ -100,30 +100,30 @@ test "selection panel state derives arrow inspector semantics" {
 
 ///|
 test "selection panel state derives corner endpoint semantics" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 3, 0)
-  let base_edge_id = ffi_adapter_add_edge(
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 3, 0)
+  let base_edge_id = @engine.ffi_adapter_add_edge(
     adapter,
     source_id,
     target_id,
     label="f",
   )
-  let source_corner_id = ffi_adapter_add_edge(
+  let source_corner_id = @engine.ffi_adapter_add_edge(
     adapter,
     base_edge_id,
     target_id,
     label="g",
-    options=EdgeOptions::at_level(2)
+    options=@engine.EdgeOptions::at_level(2)
       .with_style_name("corner")
       .with_edge_alignment_source(false),
   )
-  let target_inverse_id = ffi_adapter_add_edge(
+  let target_inverse_id = @engine.ffi_adapter_add_edge(
     adapter,
     source_id,
     base_edge_id,
     label="h",
-    options=EdgeOptions::at_level(2)
+    options=@engine.EdgeOptions::at_level(2)
       .with_style_name("corner-inverse")
       .with_edge_alignment_target(false),
   )
@@ -151,10 +151,10 @@ test "selection panel state derives corner endpoint semantics" {
 
 ///|
 test "selection toolbar state derives selection capabilities" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
   let empty = adapter.selection_toolbar_state([])
   inspect(empty.all_cells_count, content="3")

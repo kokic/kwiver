@@ -1,4 +1,5 @@
 import { CONSTANTS } from "./arrow.mjs";
+import { kwiver_bridge_math_renderer } from "./kwiver_bridge.mjs";
 
 export const QUIVER_PACKAGE_VERSIONS = new Map([
     ["1.7.0", "1.7.0 (latest)"],
@@ -29,8 +30,6 @@ class Settings {
             "export.embed.height": CONSTANTS.DEFAULT_EMBED_SIZE.HEIGHT,
             // Which variant of the corner to use for pullbacks/pushouts.
             "diagram.var_corner": false,
-            // Whether to use KaTeX or Typst rendering.
-            "quiver.renderer": CONSTANTS.DEFAULT_RENDERER,
             "quiver.theme": "light",
             "quiver.autosave": false,
         };
@@ -46,11 +45,18 @@ class Settings {
         if (!QUIVER_PACKAGE_VERSIONS.has(this.data["quiver.package_version"])) {
             this.data["quiver.package_version"] = DEFAULT_QUIVER_PACKAGE_VERSION;
         }
+        this.set_renderer();
+    }
+
+    // Shared diagrams override the current renderer, not the user's saved preference.
+    set_renderer(name = this.data["quiver.renderer"], persist = false) {
+        this.renderer = kwiver_bridge_math_renderer(name);
+        if (persist) this.set("quiver.renderer", this.renderer.name);
     }
 
     /// Returns a saved user setting, or the default value if a setting has not been modified yet.
     get(setting) {
-        return this.data[setting];
+        return setting === "quiver.renderer" ? this.renderer.name : this.data[setting];
     }
 
     /// Saves a user setting.

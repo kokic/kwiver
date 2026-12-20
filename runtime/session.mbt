@@ -267,16 +267,19 @@ pub fn BrowserDemoSession::dispatch_command_json(
 }
 
 ///|
+#export_name("ffi_runtime_command_protocol")
 pub fn ffi_runtime_command_protocol() -> String {
   runtime_command_protocol()
 }
 
 ///|
+#export_name("ffi_runtime_session_new")
 pub fn ffi_runtime_session_new() -> BrowserDemoSession {
   BrowserDemoSession::new()
 }
 
 ///|
+#export_name("ffi_runtime_session_dispatch_command_json")
 pub fn ffi_runtime_session_dispatch_command_json(
   session : BrowserDemoSession,
   command_json : String,

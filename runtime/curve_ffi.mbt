@@ -33,6 +33,7 @@ fn runtime_arc(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_point")
 pub fn ffi_runtime_bezier_point(
   origin_x : Double,
   origin_y : Double,
@@ -45,6 +46,7 @@ pub fn ffi_runtime_bezier_point(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_tangent")
 pub fn ffi_runtime_bezier_tangent(
   origin_x : Double,
   origin_y : Double,
@@ -57,6 +59,7 @@ pub fn ffi_runtime_bezier_tangent(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_arc_length")
 pub fn ffi_runtime_bezier_arc_length(
   origin_x : Double,
   origin_y : Double,
@@ -69,6 +72,7 @@ pub fn ffi_runtime_bezier_arc_length(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_t_after_length")
 pub fn ffi_runtime_bezier_t_after_length(
   origin_x : Double,
   origin_y : Double,
@@ -81,6 +85,7 @@ pub fn ffi_runtime_bezier_t_after_length(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_height")
 pub fn ffi_runtime_bezier_height(
   origin_x : Double,
   origin_y : Double,
@@ -92,6 +97,7 @@ pub fn ffi_runtime_bezier_height(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_width")
 pub fn ffi_runtime_bezier_width(
   origin_x : Double,
   origin_y : Double,
@@ -119,6 +125,7 @@ fn runtime_rounded_rectangle(
 }
 
 ///|
+#export_name("ffi_runtime_bezier_intersections_with_rounded_rectangle")
 pub fn ffi_runtime_bezier_intersections_with_rounded_rectangle(
   origin_x : Double,
   origin_y : Double,
@@ -139,6 +146,7 @@ pub fn ffi_runtime_bezier_intersections_with_rounded_rectangle(
 }
 
 ///|
+#export_name("ffi_runtime_arc_point")
 pub fn ffi_runtime_arc_point(
   origin_x : Double,
   origin_y : Double,
@@ -152,6 +160,7 @@ pub fn ffi_runtime_arc_point(
 }
 
 ///|
+#export_name("ffi_runtime_arc_tangent")
 pub fn ffi_runtime_arc_tangent(
   origin_x : Double,
   origin_y : Double,
@@ -165,6 +174,7 @@ pub fn ffi_runtime_arc_tangent(
 }
 
 ///|
+#export_name("ffi_runtime_arc_arc_length")
 pub fn ffi_runtime_arc_arc_length(
   origin_x : Double,
   origin_y : Double,
@@ -178,6 +188,7 @@ pub fn ffi_runtime_arc_arc_length(
 }
 
 ///|
+#export_name("ffi_runtime_arc_t_after_length")
 pub fn ffi_runtime_arc_t_after_length(
   origin_x : Double,
   origin_y : Double,
@@ -193,6 +204,7 @@ pub fn ffi_runtime_arc_t_after_length(
 }
 
 ///|
+#export_name("ffi_runtime_arc_height")
 pub fn ffi_runtime_arc_height(
   origin_x : Double,
   origin_y : Double,
@@ -205,6 +217,7 @@ pub fn ffi_runtime_arc_height(
 }
 
 ///|
+#export_name("ffi_runtime_arc_width")
 pub fn ffi_runtime_arc_width(
   origin_x : Double,
   origin_y : Double,
@@ -217,6 +230,7 @@ pub fn ffi_runtime_arc_width(
 }
 
 ///|
+#export_name("ffi_runtime_arc_intersections_with_rounded_rectangle")
 pub fn ffi_runtime_arc_intersections_with_rounded_rectangle(
   origin_x : Double,
   origin_y : Double,
@@ -238,6 +252,7 @@ pub fn ffi_runtime_arc_intersections_with_rounded_rectangle(
 }
 
 ///|
+#export_name("ffi_runtime_arc_angle_in_arc")
 pub fn ffi_runtime_arc_angle_in_arc(
   origin_x : Double,
   origin_y : Double,

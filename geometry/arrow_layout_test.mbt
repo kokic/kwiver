@@ -11,16 +11,16 @@ fn assert_close_layout(
 
 ///|
 test "arrow layout clips source rounded rectangle" {
-  let source = ArrowShape::rounded_rect(
+  let source = @geometry.ArrowShape::rounded_rect(
     @engine.Point::new(0.0, 0.0),
     20.0,
     20.0,
     4.0,
   )
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
   let options = @engine.EdgeOptions::default()
-  let model = ArrowCurveModel::new(source.origin(), target.origin(), options)
-  let layout = ArrowLayout::new(source, target, model, options)
+  let model = @geometry.ArrowCurveModel::new(source.origin(), target.origin(), options)
+  let layout = @geometry.ArrowLayout::new(source, target, model, options)
   let endpoints = layout.clipped_endpoints()
 
   if endpoints.start.x < 8.0 || endpoints.start.x > 12.0 {
@@ -31,11 +31,11 @@ test "arrow layout clips source rounded rectangle" {
 
 ///|
 test "arrow layout shortened interval uses edge shorten" {
-  let source = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let source = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
   let options = @engine.EdgeOptions::default().with_shorten(10, 20)
-  let model = ArrowCurveModel::new(source.origin(), target.origin(), options)
-  let layout = ArrowLayout::new(source, target, model, options)
+  let model = @geometry.ArrowCurveModel::new(source.origin(), target.origin(), options)
+  let layout = @geometry.ArrowLayout::new(source, target, model, options)
   let shortened = layout.shortened_interval()
 
   assert_close_layout(shortened.start_t, 0.1, tolerance=0.02)
@@ -44,25 +44,25 @@ test "arrow layout shortened interval uses edge shorten" {
 
 ///|
 test "arrow layout label left-right differs" {
-  let source = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let source = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
 
   let options_left = @engine.EdgeOptions::default().with_label_alignment_left()
-  let model_left = ArrowCurveModel::new(
+  let model_left = @geometry.ArrowCurveModel::new(
     source.origin(),
     target.origin(),
     options_left,
   )
-  let layout_left = ArrowLayout::new(source, target, model_left, options_left)
+  let layout_left = @geometry.ArrowLayout::new(source, target, model_left, options_left)
   let left = layout_left.label_position(20.0, 10.0)
 
   let options_right = @engine.EdgeOptions::default().with_label_alignment_right()
-  let model_right = ArrowCurveModel::new(
+  let model_right = @geometry.ArrowCurveModel::new(
     source.origin(),
     target.origin(),
     options_right,
   )
-  let layout_right = ArrowLayout::new(
+  let layout_right = @geometry.ArrowLayout::new(
     source, target, model_right, options_right,
   )
   let right = layout_right.label_position(20.0, 10.0)

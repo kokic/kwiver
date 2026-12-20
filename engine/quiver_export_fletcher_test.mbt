@@ -1,11 +1,11 @@
 ///|
 test "fletcher export basic nodes and edge" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -21,11 +21,11 @@ test "fletcher export basic nodes and edge" {
 
 ///|
 test "fletcher export supports centred diagram wrapper" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
 
   let out = quiver.export_fletcher(
-    settings=FletcherExportSettings::default().with_centre_diagram(),
+    settings=@engine.FletcherExportSettings::default().with_centre_diagram(),
   )
 
   inspect(out.contains("\n#align(center, diagram({\n"), content="true")
@@ -34,9 +34,9 @@ test "fletcher export supports centred diagram wrapper" {
 
 ///|
 test "fletcher export supports share URL comment with encoded macro_url" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = FletcherExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.FletcherExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_macro_url("https://example.com/macros.tex")
 
@@ -50,9 +50,9 @@ test "fletcher export supports share URL comment with encoded macro_url" {
 
 ///|
 test "fletcher export share URL includes renderer when non-default" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = FletcherExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.FletcherExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_renderer("svg")
 
@@ -62,9 +62,9 @@ test "fletcher export share URL includes renderer when non-default" {
 
 ///|
 test "fletcher export share URL omits renderer when explicitly default" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = FletcherExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.FletcherExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_renderer("canvas")
 
@@ -75,8 +75,8 @@ test "fletcher export share URL omits renderer when explicitly default" {
 
 ///|
 test "fletcher export share URL omits q and macro_url for empty quiver" {
-  let quiver = Quiver::new()
-  let options = FletcherExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  let options = @engine.FletcherExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_macro_url("https://example.com/macros.tex")
 
@@ -88,9 +88,9 @@ test "fletcher export share URL omits q and macro_url for empty quiver" {
 
 ///|
 test "fletcher export without_share_base_url falls back to payload comment" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = FletcherExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.FletcherExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .without_share_base_url()
   let payload = quiver.export_base64_v0()
@@ -101,22 +101,22 @@ test "fletcher export without_share_base_url falls back to payload comment" {
 
 ///|
 test "fletcher export maps label options, styles, and colours" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_label_alignment_over()
     .with_label_position(70)
     .with_curve(-2)
     .with_style_tail("maps to")
     .with_style_body("dashed")
     .with_style_head("arrowhead")
-    .with_colour(Colour::new(0, 100, 50, 1.0))
+    .with_colour(@engine.Colour::new(0, 100, 50, 1.0))
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "g", 1, 2, options, Colour::new(240, 100, 50, 1.0)),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "g", 1, 2, options, @engine.Colour::new(240, 100, 50, 1.0)),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -135,13 +135,13 @@ test "fletcher export maps label options, styles, and colours" {
 
 ///|
 test "fletcher export maps straight-edge offset to shift" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_offset(2)
+  let options = @engine.EdgeOptions::at_level(1).with_offset(2)
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -151,16 +151,16 @@ test "fletcher export maps straight-edge offset to shift" {
 
 ///|
 test "fletcher export maps loop bend and loop-angle" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_shape_arc()
     .with_radius(3)
     .with_angle(45)
 
   quiver.add(
-    CellData::from_edge(Edge::new(2, "", 1, 1, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(2, "", 1, 1, options, @engine.Colour::black())),
   )
   quiver.connect(1, 1, 2)
 
@@ -171,24 +171,24 @@ test "fletcher export maps loop bend and loop-angle" {
 
 ///|
 test "fletcher import wrapper roundtrips from exported text and preserves metadata" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
 
-  let options = FletcherExportOptions::default()
+  let options = @engine.FletcherExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_renderer("svg")
     .with_macro_url("https://example.com/macros.tex")
   let out = quiver.export_fletcher(options~)
 
-  let imported = Quiver::import_fletcher_result(out)
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  let imported = @engine.Quiver::import_fletcher_result(out)
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
   match imported.renderer {
     Some(value) => inspect(value, content="svg")
     None => abort("expected renderer")
@@ -198,6 +198,6 @@ test "fletcher import wrapper roundtrips from exported text and preserves metada
     None => abort("expected macro_url")
   }
 
-  let imported_quiver = Quiver::import_fletcher(out)
-  inspect(imported_quiver.all_cell_ids(), content="[1, 2, 3]")
+  let imported_quiver = @engine.Quiver::import_fletcher(out)
+  debug_inspect(imported_quiver.all_cell_ids(), content="[1, 2, 3]")
 }

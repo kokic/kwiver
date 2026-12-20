@@ -114,6 +114,7 @@ fn runtime_arrow_style_tokens(csv : String) -> Array[String] {
 }
 
 ///|
+#export_name("ffi_runtime_arrow_find_endpoints_local")
 pub fn ffi_runtime_arrow_find_endpoints_local(
   render_source_x : Double,
   render_source_y : Double,
@@ -177,6 +178,7 @@ pub fn ffi_runtime_arrow_find_endpoints_local(
 }
 
 ///|
+#export_name("ffi_runtime_arrow_label_position_local")
 pub fn ffi_runtime_arrow_label_position_local(
   render_source_x : Double,
   render_source_y : Double,
@@ -227,6 +229,7 @@ pub fn ffi_runtime_arrow_label_position_local(
 }
 
 ///|
+#export_name("ffi_runtime_arrow_render_plan_local")
 pub fn ffi_runtime_arrow_render_plan_local(
   render_source_x : Double,
   render_source_y : Double,

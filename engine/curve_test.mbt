@@ -11,7 +11,7 @@ fn assert_close(
 
 ///|
 test "bezier basic geometry" {
-  let bezier = Bezier::new(Point::zero(), 10.0, 4.0, 0.0)
+  let bezier = @engine.Bezier::new(@engine.Point::zero(), 10.0, 4.0, 0.0)
   let p0 = bezier.point(0.0)
   let pm = bezier.point(0.5)
   let p1 = bezier.point(1.0)
@@ -32,7 +32,7 @@ test "bezier basic geometry" {
 
 ///|
 test "bezier t_after_length" {
-  let bezier = Bezier::new(Point::zero(), 10.0, 4.0, 0.0)
+  let bezier = @engine.Bezier::new(@engine.Point::zero(), 10.0, 4.0, 0.0)
   let total = bezier.arc_length(1.0)
   let t_for = bezier.t_after_length()
   assert_close(t_for(0.0), 0.0)
@@ -41,7 +41,7 @@ test "bezier t_after_length" {
 
 ///|
 test "arc endpoints and parameter by length" {
-  let arc = Arc::new(Point::zero(), 10.0, false, 8.0, 0.0)
+  let arc = @engine.Arc::new(@engine.Point::zero(), 10.0, false, 8.0, 0.0)
   let p0 = arc.point(0.0)
   let p1 = arc.point(1.0)
 
@@ -58,7 +58,7 @@ test "arc endpoints and parameter by length" {
 
 ///|
 test "arc angle membership sanity" {
-  let arc = Arc::new(Point::zero(), 10.0, false, 8.0, 0.0)
+  let arc = @engine.Arc::new(@engine.Point::zero(), 10.0, false, 8.0, 0.0)
   // Reconstruct the radial angle at t = 0.5 from tangent direction.
   let mid_angle = arc.tangent(0.5) - @math.PI / 2.0 * arc.clockwise()
   if !arc.angle_in_arc(mid_angle) {

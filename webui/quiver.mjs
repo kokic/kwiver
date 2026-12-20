@@ -68,7 +68,7 @@ export class Quiver {
     /// `settings` describes persistent user settings (like whether to centre the diagram);
     /// `options` describes non-persistent user settings and diagram attributes (like the macro
     /// URL, and the dimensions of the diagram);
-    /// `definitions` contains key-value pairs for macros and colours.
+    /// `definitions` carries the named colours used by TikZ export.
     export(format, settings, options, definitions) {
         switch (format) {
             case "tikz-cd":
@@ -95,11 +95,10 @@ export class Quiver {
     /// Return a `{ data, metadata }` object.
     /// Currently, the supported formats are:
     /// - "tikz-cd"
-    /// `settings` describes persistent user settings (like whether to centre the diagram);
-    import(ui, format, data, settings) {
+    import(ui, format, data) {
         switch (format) {
             case "tikz-cd": {
-                const bridged = kwiver_bridge_import_tikz_result(data, settings);
+                const bridged = kwiver_bridge_import_tikz_result(data);
                 if (bridged === null) {
                     throw new Error("kwiver MoonBit bridge unavailable for tikz-cd import");
                 }
@@ -116,15 +115,11 @@ export class Quiver {
                     if (!Array.isArray(runtime_cells)) {
                         throw new Error("kwiver MoonBit bridge unavailable for tikz-cd import snapshot");
                     }
+                    ui.apply_share_settings(bridged);
                     ui.kwiver_import_runtime_cells(
                         runtime_cells,
                         "quiver.import.tikz-cd",
                     );
-                    if (bridged.macro_text != null) {
-                        ui.load_inline_macros(bridged.macro_text);
-                    } else if (bridged.macro_url) {
-                        ui.load_macros_from_url(bridged.macro_url);
-                    }
                     return { diagnostics: [] };
                 }
 

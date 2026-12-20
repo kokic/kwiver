@@ -11,10 +11,10 @@ fn assert_close_arrow(
 
 ///|
 test "arrow geometry endpoints for point-to-point line" {
-  let source = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let source = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
   let options = @engine.EdgeOptions::default()
-  let geometry = ArrowGeometry::new(source, target, options)
+  let geometry = @geometry.ArrowGeometry::new(source, target, options)
   let endpoints = geometry.endpoints()
 
   assert_close_arrow(endpoints.start.x, 0.0)
@@ -25,15 +25,15 @@ test "arrow geometry endpoints for point-to-point line" {
 
 ///|
 test "arrow geometry rounded-rect source clipping" {
-  let source = ArrowShape::rounded_rect(
+  let source = @geometry.ArrowShape::rounded_rect(
     @engine.Point::new(0.0, 0.0),
     20.0,
     20.0,
     4.0,
   )
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
   let options = @engine.EdgeOptions::default()
-  let geometry = ArrowGeometry::new(source, target, options)
+  let geometry = @geometry.ArrowGeometry::new(source, target, options)
   let endpoints = geometry.endpoints()
 
   // Source should be near the right boundary of the rectangle.
@@ -45,10 +45,10 @@ test "arrow geometry rounded-rect source clipping" {
 
 ///|
 test "arrow geometry path uses shortening" {
-  let source = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let source = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
   let options = @engine.EdgeOptions::default().with_shorten(10, 20)
-  let geometry = ArrowGeometry::new(source, target, options)
+  let geometry = @geometry.ArrowGeometry::new(source, target, options)
   let points = geometry.path_points()
 
   if points.length() < 2 {
@@ -61,16 +61,16 @@ test "arrow geometry path uses shortening" {
 
 ///|
 test "arrow geometry label position left-right differs" {
-  let source = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
-  let target = ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
+  let source = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(100.0, 0.0))
 
-  let left = ArrowGeometry::new(
+  let left = @geometry.ArrowGeometry::new(
     source,
     target,
     @engine.EdgeOptions::default().with_label_alignment_left(),
   ).label_position(20.0, 10.0)
 
-  let right = ArrowGeometry::new(
+  let right = @geometry.ArrowGeometry::new(
     source,
     target,
     @engine.EdgeOptions::default().with_label_alignment_right(),
@@ -84,14 +84,14 @@ test "arrow geometry label position left-right differs" {
 
 ///|
 test "arrow geometry arc path and label" {
-  let source = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
-  let target = ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let source = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
+  let target = @geometry.ArrowShape::endpoint(@engine.Point::new(0.0, 0.0))
   let options = @engine.EdgeOptions::default()
     .with_shape_arc()
     .with_radius(3)
     .with_angle(45)
     .with_label_alignment_over()
-  let geometry = ArrowGeometry::new(source, target, options)
+  let geometry = @geometry.ArrowGeometry::new(source, target, options)
   let points = geometry.path_points()
   if points.length() < 2 {
     abort("expected non-empty arc path")

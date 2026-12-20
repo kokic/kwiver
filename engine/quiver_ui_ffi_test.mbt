@@ -10,32 +10,32 @@ fn test_json_get(root : Map[String, Json], key : String) -> Json {
 
 ///|
 test "ui ffi adapter wraps update/import/export calls" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
   inspect(edge_id, content="3")
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[1, 2, 3]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[1, 2, 3]")
 
-  let payload = ffi_adapter_export_base64(adapter)
-  let imported = ffi_adapter_new()
-  ignore(ffi_adapter_import_base64(imported, payload))
+  let payload = @engine.ffi_adapter_export_base64(adapter)
+  let imported = @engine.ffi_adapter_new()
+  ignore(@engine.ffi_adapter_import_base64(imported, payload))
 
-  inspect(ffi_adapter_all_cell_ids(imported), content="[1, 2, 3]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(imported), content="[1, 2, 3]")
 
-  let tikz = ffi_adapter_export_tikz_cd(imported).data
+  let tikz = @engine.ffi_adapter_export_tikz_cd(imported).data
   inspect(tikz.contains("\\begin{tikzcd}"), content="true")
   inspect(tikz.contains("\\arrow["), content="true")
 }
 
 ///|
 test "ui ffi adapter add_edge canonicalises self-loop shape to arc" {
-  let adapter = ffi_adapter_new()
-  let vertex_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  ignore(ffi_adapter_add_edge(adapter, vertex_id, vertex_id, label="l"))
+  let adapter = @engine.ffi_adapter_new()
+  let vertex_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  ignore(@engine.ffi_adapter_add_edge(adapter, vertex_id, vertex_id, label="l"))
 
-  let snapshot = ffi_adapter_snapshot(adapter)
+  let snapshot = @engine.ffi_adapter_snapshot(adapter)
   inspect(snapshot.edges.length(), content="1")
 
   let edge = snapshot.edges[0]
@@ -46,14 +46,14 @@ test "ui ffi adapter add_edge canonicalises self-loop shape to arc" {
 
 ///|
 test "ui ffi adapter suggests edge options from committed graph semantics" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
-  match ffi_adapter_suggest_edge_options(adapter, source_id, target_id) {
+  match @engine.ffi_adapter_suggest_edge_options(adapter, source_id, target_id) {
     Some(options) => {
-      inspect(options.label_alignment is LabelAlignment::Right, content="true")
+      inspect(options.label_alignment is @engine.LabelAlignment::Right, content="true")
       inspect(options.offset, content="-3")
       inspect(options.curve, content="0")
       inspect(options.level, content="1")
@@ -63,7 +63,7 @@ test "ui ffi adapter suggests edge options from committed graph semantics" {
     None => abort("expected suggested edge options for parallel edge")
   }
 
-  match ffi_adapter_suggest_edge_options(adapter, edge_id, target_id) {
+  match @engine.ffi_adapter_suggest_edge_options(adapter, edge_id, target_id) {
     Some(options) => {
       inspect(options.level, content="2")
       inspect(options.shorten.source, content="20")
@@ -75,20 +75,20 @@ test "ui ffi adapter suggests edge options from committed graph semantics" {
 
 ///|
 test "ui ffi adapter export tikz json wrapper includes metadata contract" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
   ignore(
-    ffi_adapter_add_edge(
+    @engine.ffi_adapter_add_edge(
       adapter,
       source_id,
       target_id,
       label="f",
-      options=EdgeOptions::at_level(1).with_shorten(10, 0),
+      options=@engine.EdgeOptions::at_level(1).with_shorten(10, 0),
     ),
   )
 
-  let exported_json = ffi_adapter_export_tikz_cd_json(adapter)
+  let exported_json = @engine.ffi_adapter_export_tikz_cd_json(adapter)
   let root : Map[String, Json] = @json.from_json(@json.parse(exported_json))
   let data : String = @json.from_json(test_json_get(root, "data"))
   inspect(data.contains("\\begin{tikzcd}"), content="true")
@@ -100,7 +100,7 @@ test "ui ffi adapter export tikz json wrapper includes metadata contract" {
   let incompatibilities : Array[String] = @json.from_json(
     test_json_get(metadata, "tikz_incompatibilities"),
   )
-  inspect(incompatibilities, content="[]")
+  debug_inspect(incompatibilities, content="[]")
 
   let dependencies : Map[String, Json] = @json.from_json(
     test_json_get(metadata, "dependencies"),
@@ -116,16 +116,16 @@ test "ui ffi adapter export tikz json wrapper includes metadata contract" {
 
 ///|
 test "ui ffi adapter selection paste returns deterministic remap and payload" {
-  let source = ffi_adapter_new()
-  let left_id = ffi_adapter_add_vertex(source, "L", 2, 3)
-  let right_id = ffi_adapter_add_vertex(source, "R", 4, 3)
-  let edge_id = ffi_adapter_add_edge(source, left_id, right_id, label="g")
-  let selection_payload = ffi_adapter_export_base64_selection(source, [edge_id])
+  let source = @engine.ffi_adapter_new()
+  let left_id = @engine.ffi_adapter_add_vertex(source, "L", 2, 3)
+  let right_id = @engine.ffi_adapter_add_vertex(source, "R", 4, 3)
+  let edge_id = @engine.ffi_adapter_add_edge(source, left_id, right_id, label="g")
+  let selection_payload = @engine.ffi_adapter_export_base64_selection(source, [edge_id])
 
-  let target = ffi_adapter_new()
-  ignore(ffi_adapter_add_vertex(target, "Existing", 0, 0))
+  let target = @engine.ffi_adapter_new()
+  ignore(@engine.ffi_adapter_add_vertex(target, "Existing", 0, 0))
 
-  let pasted = ffi_adapter_paste_base64_selection(
+  let pasted = @engine.ffi_adapter_paste_base64_selection(
     target,
     selection_payload,
     10,
@@ -133,8 +133,8 @@ test "ui ffi adapter selection paste returns deterministic remap and payload" {
     start_id=1,
   )
 
-  inspect(pasted.imported_ids, content="[2, 3, 4]")
-  inspect(ffi_adapter_all_cell_ids(target), content="[1, 2, 3, 4]")
+  debug_inspect(pasted.imported_ids, content="[2, 3, 4]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(target), content="[1, 2, 3, 4]")
   inspect(pasted.id_remap.length(), content="3")
   inspect(pasted.id_remap[0].old_id, content="1")
   inspect(pasted.id_remap[0].new_id, content="2")
@@ -145,9 +145,9 @@ test "ui ffi adapter selection paste returns deterministic remap and payload" {
 
 ///|
 test "ui ffi adapter add remove flush json wrappers carry payload" {
-  let adapter = ffi_adapter_new()
+  let adapter = @engine.ffi_adapter_new()
 
-  let add_vertex_json = ffi_adapter_add_vertex_json(
+  let add_vertex_json = @engine.ffi_adapter_add_vertex_json(
     adapter, "{\"label\":\"A\",\"x\":0,\"y\":0}",
   )
   let add_vertex_result : Map[String, Json] = @json.from_json(
@@ -161,14 +161,14 @@ test "ui ffi adapter add remove flush json wrappers carry payload" {
   )
   inspect(vertex_id, content="1")
   inspect(
-    payload_after_add_vertex == ffi_adapter_export_base64(adapter),
+    payload_after_add_vertex == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
   inspect(target_id, content="2")
 
-  let add_edge_json = ffi_adapter_add_edge_json(
+  let add_edge_json = @engine.ffi_adapter_add_edge_json(
     adapter, "{\"source_id\":1,\"target_id\":2,\"label\":\"f\"}",
   )
   let add_edge_result : Map[String, Json] = @json.from_json(
@@ -180,11 +180,11 @@ test "ui ffi adapter add remove flush json wrappers carry payload" {
   )
   inspect(edge_id, content="3")
   inspect(
-    payload_after_add_edge == ffi_adapter_export_base64(adapter),
+    payload_after_add_edge == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let remove_json = ffi_adapter_remove_json(
+  let remove_json = @engine.ffi_adapter_remove_json(
     adapter, "{\"cell_id\":1,\"when\":9}",
   )
   let remove_result : Map[String, Json] = @json.from_json(
@@ -197,13 +197,13 @@ test "ui ffi adapter add remove flush json wrappers carry payload" {
   let payload_after_remove : String = @json.from_json(
     test_json_get(remove_result, "payload"),
   )
-  inspect(removed_ids, content="[1, 3]")
+  debug_inspect(removed_ids, content="[1, 3]")
   inspect(
-    payload_after_remove == ffi_adapter_export_base64(adapter),
+    payload_after_remove == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let flush_json = ffi_adapter_flush_json(adapter, "{\"when\":9}")
+  let flush_json = @engine.ffi_adapter_flush_json(adapter, "{\"when\":9}")
   let flush_result : Map[String, Json] = @json.from_json(
     @json.parse(flush_json),
   )
@@ -211,20 +211,20 @@ test "ui ffi adapter add remove flush json wrappers carry payload" {
     test_json_get(flush_result, "payload"),
   )
   inspect(
-    payload_after_flush == ffi_adapter_export_base64(adapter),
+    payload_after_flush == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[2]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[2]")
 }
 
 ///|
 test "ui ffi adapter single mutation json wrappers return ok and payload" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 2, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 2, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
-  let set_label_json = ffi_adapter_set_cell_label_json(
+  let set_label_json = @engine.ffi_adapter_set_cell_label_json(
     adapter,
     ["{\"cell_id\":", source_id.to_string(), ",\"label\":\"A-json\"}"].join(""),
   )
@@ -239,11 +239,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_label_ok, content="true")
   inspect(
-    payload_after_set_label == ffi_adapter_export_base64(adapter),
+    payload_after_set_label == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_label_colour_json = ffi_adapter_set_cell_label_colour_json(
+  let set_label_colour_json = @engine.ffi_adapter_set_cell_label_colour_json(
     adapter,
     [
       "{\"cell_id\":",
@@ -262,11 +262,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_label_colour_ok, content="true")
   inspect(
-    payload_after_set_label_colour == ffi_adapter_export_base64(adapter),
+    payload_after_set_label_colour == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let move_vertex_json = ffi_adapter_move_vertex_json(
+  let move_vertex_json = @engine.ffi_adapter_move_vertex_json(
     adapter,
     ["{\"vertex_id\":", source_id.to_string(), ",\"x\":5,\"y\":7}"].join(""),
   )
@@ -281,11 +281,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(move_vertex_ok, content="true")
   inspect(
-    payload_after_move_vertex == ffi_adapter_export_base64(adapter),
+    payload_after_move_vertex == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_edge_options_json = ffi_adapter_set_edge_options_json(
+  let set_edge_options_json = @engine.ffi_adapter_set_edge_options_json(
     adapter,
     [
       "{",
@@ -327,11 +327,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_edge_options_ok, content="true")
   inspect(
-    payload_after_set_edge_options == ffi_adapter_export_base64(adapter),
+    payload_after_set_edge_options == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_edge_label_alignment_json = ffi_adapter_set_edge_label_alignment_json(
+  let set_edge_label_alignment_json = @engine.ffi_adapter_set_edge_label_alignment_json(
     adapter,
     ["{\"edge_id\":", edge_id.to_string(), ",\"label_alignment\":\"right\"}"].join(
       "",
@@ -348,11 +348,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_edge_label_alignment_ok, content="true")
   inspect(
-    payload_after_set_edge_label_alignment == ffi_adapter_export_base64(adapter),
+    payload_after_set_edge_label_alignment == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_edge_label_position_json = ffi_adapter_set_edge_label_position_json(
+  let set_edge_label_position_json = @engine.ffi_adapter_set_edge_label_position_json(
     adapter,
     ["{\"edge_id\":", edge_id.to_string(), ",\"label_position\":80}"].join(""),
   )
@@ -367,11 +367,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_edge_label_position_ok, content="true")
   inspect(
-    payload_after_set_edge_label_position == ffi_adapter_export_base64(adapter),
+    payload_after_set_edge_label_position == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_edge_offset_json = ffi_adapter_set_edge_offset_json(
+  let set_edge_offset_json = @engine.ffi_adapter_set_edge_offset_json(
     adapter,
     ["{\"edge_id\":", edge_id.to_string(), ",\"offset\":11}"].join(""),
   )
@@ -386,11 +386,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_edge_offset_ok, content="true")
   inspect(
-    payload_after_set_edge_offset == ffi_adapter_export_base64(adapter),
+    payload_after_set_edge_offset == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_edge_curve_json = ffi_adapter_set_edge_curve_json(
+  let set_edge_curve_json = @engine.ffi_adapter_set_edge_curve_json(
     adapter,
     ["{\"edge_id\":", edge_id.to_string(), ",\"curve\":-3}"].join(""),
   )
@@ -405,11 +405,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_edge_curve_ok, content="true")
   inspect(
-    payload_after_set_edge_curve == ffi_adapter_export_base64(adapter),
+    payload_after_set_edge_curve == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let set_edge_shorten_json = ffi_adapter_set_edge_shorten_json(
+  let set_edge_shorten_json = @engine.ffi_adapter_set_edge_shorten_json(
     adapter,
     [
       "{\"edge_id\":",
@@ -428,11 +428,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(set_edge_shorten_ok, content="true")
   inspect(
-    payload_after_set_edge_shorten == ffi_adapter_export_base64(adapter),
+    payload_after_set_edge_shorten == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let reconnect_edge_json = ffi_adapter_reconnect_edge_json(
+  let reconnect_edge_json = @engine.ffi_adapter_reconnect_edge_json(
     adapter,
     [
       "{\"edge_id\":",
@@ -455,11 +455,11 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(reconnect_edge_ok, content="true")
   inspect(
-    payload_after_reconnect_edge == ffi_adapter_export_base64(adapter),
+    payload_after_reconnect_edge == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let missing_result_json = ffi_adapter_set_cell_label_json(
+  let missing_result_json = @engine.ffi_adapter_set_cell_label_json(
     adapter, "{\"cell_id\":999,\"label\":\"missing\"}",
   )
   let missing_result : Map[String, Json] = @json.from_json(
@@ -471,20 +471,20 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
   )
   inspect(missing_ok, content="false")
   inspect(
-    payload_after_missing == ffi_adapter_export_base64(adapter),
+    payload_after_missing == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
 
-  let quiver = Quiver::import_base64_v0(ffi_adapter_export_base64(adapter))
-  let mut source_vertex : Vertex? = None
-  let mut edge_value : Edge? = None
+  let quiver = @engine.Quiver::import_base64_v0(@engine.ffi_adapter_export_base64(adapter))
+  let mut source_vertex : @engine.Vertex? = None
+  let mut edge_value : @engine.Edge? = None
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.id == source_id {
           source_vertex = Some(vertex)
         }
-      CellData::Edge(edge) =>
+      @engine.CellData::Edge(edge) =>
         if edge.cell.id == edge_id {
           edge_value = Some(edge)
         }
@@ -514,7 +514,7 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
       inspect(edge.options.style.head.name, content="epi")
       inspect(edge.options.level, content="1")
       inspect(
-        edge.options.label_alignment is LabelAlignment::Right,
+        edge.options.label_alignment is @engine.LabelAlignment::Right,
         content="true",
       )
       inspect(edge.options.label_position, content="80")
@@ -525,32 +525,32 @@ test "ui ffi adapter single mutation json wrappers return ok and payload" {
 
 ///|
 test "ui ffi adapter import tikz updates state with metadata defaults" {
-  let adapter = ffi_adapter_new()
+  let adapter = @engine.ffi_adapter_new()
   let input = [
     "\\begin{tikzcd}\n", "A \\arrow[r, \"f\"] & B\n", "\\end{tikzcd}",
   ].join("")
 
-  let imported = ffi_adapter_import_tikz_cd(adapter, input)
-  inspect(imported.macro_url, content="None")
-  inspect(imported.renderer, content="None")
+  let imported = @engine.ffi_adapter_import_tikz_cd(adapter, input)
+  debug_inspect(imported.macro_url, content="None")
+  debug_inspect(imported.renderer, content="None")
   inspect(imported.embed, content="false")
-  inspect(ffi_adapter_all_cell_ids(adapter).length(), content="3")
+  inspect(@engine.ffi_adapter_all_cell_ids(adapter).length(), content="3")
 
-  let roundtrip = Quiver::import_base64_v0(imported.payload)
+  let roundtrip = @engine.Quiver::import_base64_v0(imported.payload)
   inspect(roundtrip.all_cell_ids().length(), content="3")
 }
 
 ///|
 test "ui ffi adapter import tikz reports typed error and preserves state on failure" {
-  let adapter = ffi_adapter_new()
-  ignore(ffi_adapter_add_vertex(adapter, "Seed", 0, 0))
-  let before_payload = ffi_adapter_export_base64(adapter)
+  let adapter = @engine.ffi_adapter_new()
+  ignore(@engine.ffi_adapter_add_vertex(adapter, "Seed", 0, 0))
+  let before_payload = @engine.ffi_adapter_export_base64(adapter)
 
   let invalid = ["\\begin{tikzcd}\n", "A \\arrow[\"f\"] & B\n", "\\end{tikzcd}"].join(
     "",
   )
 
-  let imported = ffi_adapter_import_tikz_cd(adapter, invalid)
+  let imported = @engine.ffi_adapter_import_tikz_cd(adapter, invalid)
   inspect(imported.ok, content="false")
   inspect(imported.payload == before_payload, content="true")
   inspect(imported.error is Some(_), content="true")
@@ -561,32 +561,32 @@ test "ui ffi adapter import tikz reports typed error and preserves state on fail
     }
     None => abort("expected import error")
   }
-  inspect(ffi_adapter_export_base64(adapter) == before_payload, content="true")
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[1]")
+  inspect(@engine.ffi_adapter_export_base64(adapter) == before_payload, content="true")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[1]")
 }
 
 ///|
 test "ui ffi adapter import share text supports exported wrappers and iframe-only" {
-  let source = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(source, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(source, "B", 1, 0)
-  ignore(ffi_adapter_add_edge(source, source_id, target_id, label="f"))
+  let source = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(source, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(source, "B", 1, 0)
+  ignore(@engine.ffi_adapter_add_edge(source, source_id, target_id, label="f"))
 
-  let tikz_output = ffi_adapter_export_tikz_cd(source).data
+  let tikz_output = @engine.ffi_adapter_export_tikz_cd(source).data
 
-  let target = ffi_adapter_new()
-  let imported_tikz = ffi_adapter_import_share_text(target, tikz_output)
-  inspect(imported_tikz.macro_url, content="None")
-  inspect(imported_tikz.renderer, content="None")
+  let target = @engine.ffi_adapter_new()
+  let imported_tikz = @engine.ffi_adapter_import_share_text(target, tikz_output)
+  debug_inspect(imported_tikz.macro_url, content="None")
+  debug_inspect(imported_tikz.renderer, content="None")
   inspect(imported_tikz.embed, content="false")
-  inspect(ffi_adapter_all_cell_ids(target), content="[1, 2, 3]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(target), content="[1, 2, 3]")
 
-  let payload = ffi_adapter_export_base64(source)
+  let payload = @engine.ffi_adapter_export_base64(source)
   let iframe_only = [
     "<iframe src='https://q.uiver.app#r=svg&q=", payload, "&embed'></iframe>",
   ].join("")
-  let imported_iframe = ffi_adapter_import_share_text(target, iframe_only)
-  inspect(ffi_adapter_all_cell_ids(target), content="[1, 2, 3]")
+  let imported_iframe = @engine.ffi_adapter_import_share_text(target, iframe_only)
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(target), content="[1, 2, 3]")
   match imported_iframe.renderer {
     Some(value) => inspect(value, content="svg")
     None => abort("expected renderer")
@@ -596,60 +596,60 @@ test "ui ffi adapter import share text supports exported wrappers and iframe-onl
 
 ///|
 test "ui ffi adapter import text auto supports handwritten tikz and raw payload" {
-  let adapter = ffi_adapter_new()
+  let adapter = @engine.ffi_adapter_new()
   let tikz = ["\\begin{tikzcd}\n", "A \\arrow[r, \"f\"] & B\n", "\\end{tikzcd}"].join(
     "",
   )
 
-  let imported_tikz = ffi_adapter_import_text_auto(adapter, tikz)
-  inspect(imported_tikz.renderer, content="None")
+  let imported_tikz = @engine.ffi_adapter_import_text_auto(adapter, tikz)
+  debug_inspect(imported_tikz.renderer, content="None")
   inspect(imported_tikz.embed, content="false")
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[1, 2, 3]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[1, 2, 3]")
 
   let starred_tikz = [
     "\\begin{tikzcd*}\n", "X \\arrow[r, \"g\"] & Y\n", "\\end{tikzcd*}",
   ].join("")
-  let imported_starred = ffi_adapter_import_text_auto(adapter, starred_tikz)
-  inspect(imported_starred.renderer, content="None")
+  let imported_starred = @engine.ffi_adapter_import_text_auto(adapter, starred_tikz)
+  debug_inspect(imported_starred.renderer, content="None")
   inspect(imported_starred.embed, content="false")
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[1, 2, 3]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[1, 2, 3]")
 
-  let source = ffi_adapter_new()
-  ignore(ffi_adapter_add_vertex(source, "X", 0, 0))
-  let payload = ffi_adapter_export_base64(source)
+  let source = @engine.ffi_adapter_new()
+  ignore(@engine.ffi_adapter_add_vertex(source, "X", 0, 0))
+  let payload = @engine.ffi_adapter_export_base64(source)
 
-  let imported_payload = ffi_adapter_import_text_auto(adapter, payload)
+  let imported_payload = @engine.ffi_adapter_import_text_auto(adapter, payload)
   inspect(imported_payload.payload, content=payload)
-  inspect(imported_payload.renderer, content="None")
+  debug_inspect(imported_payload.renderer, content="None")
   inspect(imported_payload.embed, content="false")
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[1]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[1]")
 }
 
 ///|
 test "ui ffi adapter import and paste json wrappers expose plain contracts" {
-  let source = ffi_adapter_new()
-  let left_id = ffi_adapter_add_vertex(source, "L", 2, 3)
-  let right_id = ffi_adapter_add_vertex(source, "R", 4, 3)
-  let edge_id = ffi_adapter_add_edge(source, left_id, right_id, label="g")
-  let selection_payload = ffi_adapter_export_base64_selection(source, [edge_id])
+  let source = @engine.ffi_adapter_new()
+  let left_id = @engine.ffi_adapter_add_vertex(source, "L", 2, 3)
+  let right_id = @engine.ffi_adapter_add_vertex(source, "R", 4, 3)
+  let edge_id = @engine.ffi_adapter_add_edge(source, left_id, right_id, label="g")
+  let selection_payload = @engine.ffi_adapter_export_base64_selection(source, [edge_id])
 
-  let target = ffi_adapter_new()
-  let tikz = ffi_adapter_export_tikz_cd(source).data
-  let imported_json = ffi_adapter_import_text_auto_json(target, tikz)
+  let target = @engine.ffi_adapter_new()
+  let tikz = @engine.ffi_adapter_export_tikz_cd(source).data
+  let imported_json = @engine.ffi_adapter_import_text_auto_json(target, tikz)
   let imported : Map[String, Json] = @json.from_json(@json.parse(imported_json))
   let imported_payload : String = @json.from_json(
     test_json_get(imported, "payload"),
   )
   let imported_embed : Bool = @json.from_json(test_json_get(imported, "embed"))
-  inspect(imported_payload == ffi_adapter_export_base64(target), content="true")
+  inspect(imported_payload == @engine.ffi_adapter_export_base64(target), content="true")
   inspect(imported_embed, content="false")
   inspect(test_json_get(imported, "renderer") is Json::Null, content="true")
   inspect(test_json_get(imported, "macro_url") is Json::Null, content="true")
-  inspect(ffi_adapter_all_cell_ids(target), content="[1, 2, 3]")
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(target), content="[1, 2, 3]")
 
-  let target_paste = ffi_adapter_new()
-  ignore(ffi_adapter_add_vertex(target_paste, "Existing", 0, 0))
-  let pasted_json = ffi_adapter_paste_base64_selection_json(
+  let target_paste = @engine.ffi_adapter_new()
+  ignore(@engine.ffi_adapter_add_vertex(target_paste, "Existing", 0, 0))
+  let pasted_json = @engine.ffi_adapter_paste_base64_selection_json(
     target_paste,
     selection_payload,
     10,
@@ -666,109 +666,109 @@ test "ui ffi adapter import and paste json wrappers expose plain contracts" {
   let remap : Array[Map[String, Json]] = @json.from_json(
     test_json_get(pasted, "id_remap"),
   )
-  inspect(imported_ids, content="[2, 3, 4]")
+  debug_inspect(imported_ids, content="[2, 3, 4]")
   inspect(remap.length(), content="3")
   let remap0_old : Int32 = @json.from_json(test_json_get(remap[0], "old_id"))
   let remap0_new : Int32 = @json.from_json(test_json_get(remap[0], "new_id"))
   inspect(remap0_old, content="1")
   inspect(remap0_new, content="2")
   inspect(
-    pasted_payload == ffi_adapter_export_base64(target_paste),
+    pasted_payload == @engine.ffi_adapter_export_base64(target_paste),
     content="true",
   )
 }
 
 ///|
 test "ui ffi adapter exposes dependency graph queries" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
-  let higher_edge_id = ffi_adapter_add_edge(
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let higher_edge_id = @engine.ffi_adapter_add_edge(
     adapter,
     edge_id,
     target_id,
     label="alpha",
-    options=EdgeOptions::at_level(2),
+    options=@engine.EdgeOptions::at_level(2),
   )
 
-  inspect(ffi_adapter_dependencies_of(adapter, source_id), content="[3]")
-  inspect(ffi_adapter_dependencies_of(adapter, target_id), content="[3, 4]")
-  inspect(
-    ffi_adapter_reverse_dependencies_of(adapter, edge_id),
+  debug_inspect(@engine.ffi_adapter_dependencies_of(adapter, source_id), content="[3]")
+  debug_inspect(@engine.ffi_adapter_dependencies_of(adapter, target_id), content="[3, 4]")
+  debug_inspect(
+    @engine.ffi_adapter_reverse_dependencies_of(adapter, edge_id),
     content="[1, 2]",
   )
-  inspect(
-    ffi_adapter_transitive_dependencies(adapter, [source_id]),
+  debug_inspect(
+    @engine.ffi_adapter_transitive_dependencies(adapter, [source_id]),
     content="[1, 3, 4]",
   )
-  inspect(
-    ffi_adapter_transitive_dependencies(adapter, [edge_id], exclude_roots=true),
+  debug_inspect(
+    @engine.ffi_adapter_transitive_dependencies(adapter, [edge_id], exclude_roots=true),
     content="[4]",
   )
-  inspect(
-    ffi_adapter_transitive_reverse_dependencies(adapter, [higher_edge_id]),
+  debug_inspect(
+    @engine.ffi_adapter_transitive_reverse_dependencies(adapter, [higher_edge_id]),
     content="[1, 2, 3, 4]",
   )
-  inspect(
-    ffi_adapter_connected_components(adapter, [source_id]),
+  debug_inspect(
+    @engine.ffi_adapter_connected_components(adapter, [source_id]),
     content="[1, 2, 3, 4]",
   )
 }
 
 ///|
 test "ui ffi adapter supports incremental mutation without reload" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 2, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 2, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
-  inspect(ffi_adapter_set_cell_label(adapter, source_id, "A1"), content="true")
+  inspect(@engine.ffi_adapter_set_cell_label(adapter, source_id, "A1"), content="true")
   inspect(
-    ffi_adapter_set_cell_label_colour(
+    @engine.ffi_adapter_set_cell_label_colour(
       adapter,
       edge_id,
-      Colour::new(120, 100, 25, 1.0),
+      @engine.Colour::new(120, 100, 25, 1.0),
     ),
     content="true",
   )
-  inspect(ffi_adapter_move_vertex(adapter, source_id, 5, 7), content="true")
+  inspect(@engine.ffi_adapter_move_vertex(adapter, source_id, 5, 7), content="true")
 
-  let options = EdgeOptions::at_level(9)
+  let options = @engine.EdgeOptions::at_level(9)
     .with_curve(2)
-    .with_colour(Colour::new(0, 100, 50, 1.0))
+    .with_colour(@engine.Colour::new(0, 100, 50, 1.0))
     .with_style_head("epi")
   inspect(
-    ffi_adapter_set_edge_options(adapter, edge_id, options),
+    @engine.ffi_adapter_set_edge_options(adapter, edge_id, options),
     content="true",
   )
   inspect(
-    ffi_adapter_set_edge_label_alignment(adapter, edge_id, "right"),
+    @engine.ffi_adapter_set_edge_label_alignment(adapter, edge_id, "right"),
     content="true",
   )
   inspect(
-    ffi_adapter_set_edge_label_position(adapter, edge_id, 80),
+    @engine.ffi_adapter_set_edge_label_position(adapter, edge_id, 80),
     content="true",
   )
-  inspect(ffi_adapter_set_edge_offset(adapter, edge_id, 11), content="true")
-  inspect(ffi_adapter_set_edge_curve(adapter, edge_id, -3), content="true")
-  inspect(ffi_adapter_set_edge_shorten(adapter, edge_id, 6, 4), content="true")
+  inspect(@engine.ffi_adapter_set_edge_offset(adapter, edge_id, 11), content="true")
+  inspect(@engine.ffi_adapter_set_edge_curve(adapter, edge_id, -3), content="true")
+  inspect(@engine.ffi_adapter_set_edge_shorten(adapter, edge_id, 6, 4), content="true")
   inspect(
-    ffi_adapter_reconnect_edge(adapter, edge_id, target_id, source_id),
+    @engine.ffi_adapter_reconnect_edge(adapter, edge_id, target_id, source_id),
     content="true",
   )
 
-  let quiver = Quiver::import_base64_v0(ffi_adapter_export_base64(adapter))
+  let quiver = @engine.Quiver::import_base64_v0(@engine.ffi_adapter_export_base64(adapter))
 
-  let mut source_vertex : Vertex? = None
-  let mut edge_value : Edge? = None
+  let mut source_vertex : @engine.Vertex? = None
+  let mut edge_value : @engine.Edge? = None
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.id == source_id {
           source_vertex = Some(vertex)
         }
-      CellData::Edge(edge) =>
+      @engine.CellData::Edge(edge) =>
         if edge.cell.id == edge_id {
           edge_value = Some(edge)
         }
@@ -799,7 +799,7 @@ test "ui ffi adapter supports incremental mutation without reload" {
       inspect(edge.options.level, content="1")
       inspect(edge.options.colour.h, content="0")
       inspect(
-        edge.options.label_alignment is LabelAlignment::Right,
+        edge.options.label_alignment is @engine.LabelAlignment::Right,
         content="true",
       )
       inspect(edge.options.label_position, content="80")
@@ -810,58 +810,58 @@ test "ui ffi adapter supports incremental mutation without reload" {
 
 ///|
 test "ui ffi adapter applies mutation batch and reports per-op results" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 2, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 2, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
-  let batch = QuiverUiMutationBatch::new(
+  let batch = @engine.QuiverUiMutationBatch::new(
     [
-      QuiverUiSetLabelPatch::new(source_id, "A2"),
-      QuiverUiSetLabelPatch::new(999, "missing"),
+      @engine.QuiverUiSetLabelPatch::new(source_id, "A2"),
+      @engine.QuiverUiSetLabelPatch::new(999, "missing"),
     ],
     [
-      QuiverUiSetLabelColourPatch::new(edge_id, Colour::new(120, 100, 25, 1.0)),
-      QuiverUiSetLabelColourPatch::new(999, Colour::new(0, 0, 0, 1.0)),
+      @engine.QuiverUiSetLabelColourPatch::new(edge_id, @engine.Colour::new(120, 100, 25, 1.0)),
+      @engine.QuiverUiSetLabelColourPatch::new(999, @engine.Colour::new(0, 0, 0, 1.0)),
     ],
     [
-      QuiverUiMoveVertexPatch::new(source_id, 5, 7),
-      QuiverUiMoveVertexPatch::new(999, 1, 1),
+      @engine.QuiverUiMoveVertexPatch::new(source_id, 5, 7),
+      @engine.QuiverUiMoveVertexPatch::new(999, 1, 1),
     ],
     [
-      QuiverUiSetEdgeOptionsPatch::new(
+      @engine.QuiverUiSetEdgeOptionsPatch::new(
         edge_id,
-        EdgeOptions::at_level(9)
+        @engine.EdgeOptions::at_level(9)
         .with_curve(-2)
         .with_style_head("epi")
-        .with_colour(Colour::new(0, 100, 50, 1.0)),
+        .with_colour(@engine.Colour::new(0, 100, 50, 1.0)),
       ),
-      QuiverUiSetEdgeOptionsPatch::new(999, EdgeOptions::at_level(1)),
+      @engine.QuiverUiSetEdgeOptionsPatch::new(999, @engine.EdgeOptions::at_level(1)),
     ],
     [
-      QuiverUiReconnectEdgePatch::new(edge_id, target_id, source_id),
-      QuiverUiReconnectEdgePatch::new(999, source_id, target_id),
+      @engine.QuiverUiReconnectEdgePatch::new(edge_id, target_id, source_id),
+      @engine.QuiverUiReconnectEdgePatch::new(999, source_id, target_id),
     ],
   )
 
-  let result = ffi_adapter_apply_mutation_batch(adapter, batch)
-  inspect(result.label_results, content="[true, false]")
-  inspect(result.label_colour_results, content="[true, false]")
-  inspect(result.vertex_position_results, content="[true, false]")
-  inspect(result.edge_option_results, content="[true, false]")
-  inspect(result.edge_connection_results, content="[true, false]")
-  inspect(result.payload == ffi_adapter_export_base64(adapter), content="true")
+  let result = @engine.ffi_adapter_apply_mutation_batch(adapter, batch)
+  debug_inspect(result.label_results, content="[true, false]")
+  debug_inspect(result.label_colour_results, content="[true, false]")
+  debug_inspect(result.vertex_position_results, content="[true, false]")
+  debug_inspect(result.edge_option_results, content="[true, false]")
+  debug_inspect(result.edge_connection_results, content="[true, false]")
+  inspect(result.payload == @engine.ffi_adapter_export_base64(adapter), content="true")
 
-  let quiver = Quiver::import_base64_v0(result.payload)
-  let mut source_vertex : Vertex? = None
-  let mut edge_value : Edge? = None
+  let quiver = @engine.Quiver::import_base64_v0(result.payload)
+  let mut source_vertex : @engine.Vertex? = None
+  let mut edge_value : @engine.Edge? = None
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.id == source_id {
           source_vertex = Some(vertex)
         }
-      CellData::Edge(edge) =>
+      @engine.CellData::Edge(edge) =>
         if edge.cell.id == edge_id {
           edge_value = Some(edge)
         }
@@ -894,10 +894,10 @@ test "ui ffi adapter applies mutation batch and reports per-op results" {
 
 ///|
 test "ui ffi adapter apply_mutation_batch_json supports plain json batch input" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 2, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 2, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
   inspect(source_id, content="1")
   inspect(target_id, content="2")
@@ -915,7 +915,7 @@ test "ui ffi adapter apply_mutation_batch_json supports plain json batch input" 
     "}",
   ].join("")
 
-  let result_json = ffi_adapter_apply_mutation_batch_json(adapter, batch_json)
+  let result_json = @engine.ffi_adapter_apply_mutation_batch_json(adapter, batch_json)
   let result : Map[String, Json] = @json.from_json(@json.parse(result_json))
   let label_results : Array[Bool] = @json.from_json(
     test_json_get(result, "label_results"),
@@ -932,25 +932,25 @@ test "ui ffi adapter apply_mutation_batch_json supports plain json batch input" 
   let edge_connection_results : Array[Bool] = @json.from_json(
     test_json_get(result, "edge_connection_results"),
   )
-  inspect(label_results, content="[true]")
-  inspect(label_colour_results, content="[true]")
-  inspect(vertex_position_results, content="[true]")
-  inspect(edge_option_results, content="[true]")
-  inspect(edge_connection_results, content="[true]")
+  debug_inspect(label_results, content="[true]")
+  debug_inspect(label_colour_results, content="[true]")
+  debug_inspect(vertex_position_results, content="[true]")
+  debug_inspect(edge_option_results, content="[true]")
+  debug_inspect(edge_connection_results, content="[true]")
 
   let payload : String = @json.from_json(test_json_get(result, "payload"))
-  inspect(payload == ffi_adapter_export_base64(adapter), content="true")
+  inspect(payload == @engine.ffi_adapter_export_base64(adapter), content="true")
 
-  let quiver = Quiver::import_base64_v0(payload)
-  let mut source_vertex : Vertex? = None
-  let mut edge_value : Edge? = None
+  let quiver = @engine.Quiver::import_base64_v0(payload)
+  let mut source_vertex : @engine.Vertex? = None
+  let mut edge_value : @engine.Edge? = None
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.id == source_id {
           source_vertex = Some(vertex)
         }
-      CellData::Edge(edge) =>
+      @engine.CellData::Edge(edge) =>
         if edge.cell.id == edge_id {
           edge_value = Some(edge)
         }
@@ -981,58 +981,58 @@ test "ui ffi adapter apply_mutation_batch_json supports plain json batch input" 
 
 ///|
 test "ui ffi adapter mutation APIs return false for invalid ids" {
-  let adapter = ffi_adapter_new()
-  let vertex_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let adapter = @engine.ffi_adapter_new()
+  let vertex_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
 
-  inspect(ffi_adapter_set_cell_label(adapter, 999, "x"), content="false")
+  inspect(@engine.ffi_adapter_set_cell_label(adapter, 999, "x"), content="false")
   inspect(
-    ffi_adapter_set_cell_label_colour(adapter, 999, Colour::black()),
+    @engine.ffi_adapter_set_cell_label_colour(adapter, 999, @engine.Colour::black()),
     content="false",
   )
-  inspect(ffi_adapter_move_vertex(adapter, 999, 1, 1), content="false")
+  inspect(@engine.ffi_adapter_move_vertex(adapter, 999, 1, 1), content="false")
   inspect(
-    ffi_adapter_set_edge_options(adapter, vertex_id, EdgeOptions::at_level(1)),
-    content="false",
-  )
-  inspect(
-    ffi_adapter_set_edge_label_alignment(adapter, vertex_id, "left"),
+    @engine.ffi_adapter_set_edge_options(adapter, vertex_id, @engine.EdgeOptions::at_level(1)),
     content="false",
   )
   inspect(
-    ffi_adapter_set_edge_label_position(adapter, vertex_id, 50),
-    content="false",
-  )
-  inspect(ffi_adapter_set_edge_offset(adapter, vertex_id, 1), content="false")
-  inspect(ffi_adapter_set_edge_curve(adapter, vertex_id, 1), content="false")
-  inspect(
-    ffi_adapter_set_edge_shorten(adapter, vertex_id, 1, 1),
+    @engine.ffi_adapter_set_edge_label_alignment(adapter, vertex_id, "left"),
     content="false",
   )
   inspect(
-    ffi_adapter_reconnect_edge(adapter, vertex_id, vertex_id, vertex_id),
+    @engine.ffi_adapter_set_edge_label_position(adapter, vertex_id, 50),
     content="false",
   )
-  inspect(ffi_adapter_all_cell_ids(adapter), content="[1]")
+  inspect(@engine.ffi_adapter_set_edge_offset(adapter, vertex_id, 1), content="false")
+  inspect(@engine.ffi_adapter_set_edge_curve(adapter, vertex_id, 1), content="false")
+  inspect(
+    @engine.ffi_adapter_set_edge_shorten(adapter, vertex_id, 1, 1),
+    content="false",
+  )
+  inspect(
+    @engine.ffi_adapter_reconnect_edge(adapter, vertex_id, vertex_id, vertex_id),
+    content="false",
+  )
+  debug_inspect(@engine.ffi_adapter_all_cell_ids(adapter), content="[1]")
 }
 
 ///|
 test "ui ffi adapter preserves structural edge level while allowing option level overrides" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
-  let edge_id = ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let edge_id = @engine.ffi_adapter_add_edge(adapter, source_id, target_id, label="f")
 
   inspect(
-    ffi_adapter_set_edge_options(
+    @engine.ffi_adapter_set_edge_options(
       adapter,
       edge_id,
-      EdgeOptions::at_level(4).with_curve(2),
+      @engine.EdgeOptions::at_level(4).with_curve(2),
     ),
     content="true",
   )
-  inspect(ffi_adapter_set_edge_offset(adapter, edge_id, 3), content="true")
+  inspect(@engine.ffi_adapter_set_edge_offset(adapter, edge_id, 3), content="true")
 
-  let snapshot = ffi_adapter_snapshot(adapter)
+  let snapshot = @engine.ffi_adapter_snapshot(adapter)
   inspect(snapshot.edges.length(), content="1")
   let edge = snapshot.edges[0]
   inspect(edge.level, content="1")
@@ -1043,10 +1043,10 @@ test "ui ffi adapter preserves structural edge level while allowing option level
 
 ///|
 test "ui ffi adapter snapshot exposes js-friendly model data" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 2, 1)
-  let options = EdgeOptions::at_level(1)
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 2, 1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_label_alignment_over()
     .with_label_position(40)
     .with_offset(5)
@@ -1055,28 +1055,28 @@ test "ui ffi adapter snapshot exposes js-friendly model data" {
     .with_angle(30)
     .with_shorten(3, 4)
     .with_shape_arc()
-    .with_colour(Colour::new(120, 100, 25, 1.0))
+    .with_colour(@engine.Colour::new(120, 100, 25, 1.0))
     .with_edge_alignment(false, true)
     .with_style_tail("mono", side="top")
     .with_style_body("barred")
     .with_style_head("epi", side="bottom")
   ignore(
-    ffi_adapter_add_edge(
+    @engine.ffi_adapter_add_edge(
       adapter,
       source_id,
       target_id,
       label="f",
       options~,
-      label_colour=Colour::new(240, 100, 50, 1.0),
+      label_colour=@engine.Colour::new(240, 100, 50, 1.0),
     ),
   )
 
-  let snapshot = ffi_adapter_snapshot(adapter)
+  let snapshot = @engine.ffi_adapter_snapshot(adapter)
   inspect(
-    snapshot.payload == ffi_adapter_export_base64(adapter),
+    snapshot.payload == @engine.ffi_adapter_export_base64(adapter),
     content="true",
   )
-  inspect(snapshot.cell_ids, content="[1, 2, 3]")
+  debug_inspect(snapshot.cell_ids, content="[1, 2, 3]")
   inspect(snapshot.vertices.length(), content="2")
   inspect(snapshot.edges.length(), content="1")
   inspect(snapshot.dependencies.length(), content="3")
@@ -1138,32 +1138,32 @@ test "ui ffi adapter snapshot exposes js-friendly model data" {
 
 ///|
 test "ui ffi adapter snapshot_json returns stable plain json shape" {
-  let adapter = ffi_adapter_new()
-  let source_id = ffi_adapter_add_vertex(adapter, "A", 0, 0)
-  let target_id = ffi_adapter_add_vertex(adapter, "B", 1, 0)
-  let options = EdgeOptions::at_level(1)
+  let adapter = @engine.ffi_adapter_new()
+  let source_id = @engine.ffi_adapter_add_vertex(adapter, "A", 0, 0)
+  let target_id = @engine.ffi_adapter_add_vertex(adapter, "B", 1, 0)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_label_alignment_right()
     .with_style_head("epi")
     .with_style_body("barred")
-    .with_colour(Colour::new(120, 100, 25, 1.0))
+    .with_colour(@engine.Colour::new(120, 100, 25, 1.0))
   ignore(
-    ffi_adapter_add_edge(
+    @engine.ffi_adapter_add_edge(
       adapter,
       source_id,
       target_id,
       label="f",
       options~,
-      label_colour=Colour::new(240, 100, 50, 1.0),
+      label_colour=@engine.Colour::new(240, 100, 50, 1.0),
     ),
   )
 
-  let snapshot_json = ffi_adapter_snapshot_json(adapter)
+  let snapshot_json = @engine.ffi_adapter_snapshot_json(adapter)
   let root : Map[String, Json] = @json.from_json(@json.parse(snapshot_json))
   let payload : String = @json.from_json(test_json_get(root, "payload"))
-  inspect(payload == ffi_adapter_export_base64(adapter), content="true")
+  inspect(payload == @engine.ffi_adapter_export_base64(adapter), content="true")
 
   let cell_ids : Array[Int32] = @json.from_json(test_json_get(root, "cell_ids"))
-  inspect(cell_ids, content="[1, 2, 3]")
+  debug_inspect(cell_ids, content="[1, 2, 3]")
 
   let vertices : Array[Map[String, Json]] = @json.from_json(
     test_json_get(root, "vertices"),

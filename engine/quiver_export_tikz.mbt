@@ -61,6 +61,7 @@ pub struct TikzCdTryImportResult {
   macro_url : String?
   macro_text : String?
   renderer : String?
+  from_share_url : Bool
   embed : Bool
   error : TikzCdImportError?
 }
@@ -377,6 +378,7 @@ fn tikz_wrap_output(
   settings : TikzCdExportSettings,
   options_config : TikzCdExportOptions,
   tikzcd : String,
+  browser_share : Bool,
 ) -> String {
   let wrapped = if settings.standalone {
     [
@@ -395,6 +397,7 @@ fn tikz_wrap_output(
       options_config.macro_url,
       macro_text?=options_config.macro_text,
       renderer?=options_config.renderer,
+      browser_share~,
     ),
     "\n",
     wrapped,
@@ -1259,6 +1262,7 @@ pub fn Quiver::export_tikz_cd_result(
   settings~ : TikzCdExportSettings = TikzCdExportSettings::default(),
   options~ : TikzCdExportOptions = TikzCdExportOptions::default(),
   definitions~ : TikzCdExportDefinitions = TikzCdExportDefinitions::default(),
+  browser_share~ : Bool = false,
 ) -> TikzCdExportResult {
   let vertices_by_id : @hashmap.HashMap[Int32, Vertex] = @hashmap.HashMap([])
   let edges_by_id : @hashmap.HashMap[Int32, Edge] = @hashmap.HashMap([])
@@ -1306,7 +1310,7 @@ pub fn Quiver::export_tikz_cd_result(
   if !has_vertex {
     let empty = [begin_line, "\n\\end{tikzcd}"].join("")
     return {
-      data: tikz_wrap_output(self, settings, options, empty),
+      data: tikz_wrap_output(self, settings, options, empty, browser_share),
       metadata: tikz_finalize_metadata(tikz_incompatibilities, dependencies),
     }
   }
@@ -1561,7 +1565,7 @@ pub fn Quiver::export_tikz_cd_result(
     [begin_line, "\n", indented_body, "\n\\end{tikzcd}"].join("")
   }
   {
-    data: tikz_wrap_output(self, settings, options, tikzcd),
+    data: tikz_wrap_output(self, settings, options, tikzcd, browser_share),
     metadata: tikz_finalize_metadata(tikz_incompatibilities, dependencies),
   }
 }

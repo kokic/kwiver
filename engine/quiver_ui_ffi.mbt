@@ -10,6 +10,7 @@ pub struct QuiverUiImportResult {
   macro_url : String?
   macro_text : String?
   renderer : String?
+  from_share_url : Bool
   embed : Bool
   error : QuiverUiImportError?
 }
@@ -270,6 +271,7 @@ fn QuiverUiAdapter::apply_share_import(
     macro_url: imported.macro_url,
     macro_text: imported.macro_text,
     renderer: imported.renderer,
+    from_share_url: imported.from_share_url,
     embed: imported.embed,
     error: None,
   }
@@ -298,6 +300,7 @@ fn quiver_ui_import_result_with_error(
     macro_url: None,
     macro_text: None,
     renderer: None,
+    from_share_url: false,
     embed: false,
     error: Some(error),
   }
@@ -715,7 +718,15 @@ fn quiver_ui_id_remap_json(data : QuiverUiIdRemap) -> Json {
 }
 
 ///|
-fn quiver_ui_import_result_json(result : QuiverUiImportResult) -> Json {
+pub fn QuiverUiImportResult::with_renderer(
+  self : QuiverUiImportResult,
+  renderer : String,
+) -> QuiverUiImportResult {
+  { ..self, renderer: Some(renderer), }
+}
+
+///|
+pub fn QuiverUiImportResult::to_json(result : QuiverUiImportResult) -> Json {
   let out : Map[String, Json] = Map([])
   out.set("ok", Json::boolean(result.ok))
   out.set("payload", Json::string(result.payload))
@@ -787,7 +798,7 @@ fn quiver_ui_tikz_dependencies_json(
 }
 
 ///|
-fn quiver_ui_tikz_export_result_json(result : TikzCdExportResult) -> Json {
+pub fn TikzCdExportResult::to_json(result : TikzCdExportResult) -> Json {
   let metadata : Map[String, Json] = Map([])
   metadata.set(
     "tikz_incompatibilities",
@@ -1387,6 +1398,7 @@ pub fn QuiverUiAdapter::import_base64_state(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_share_url)
 pub fn QuiverUiAdapter::import_share_url(
   self : QuiverUiAdapter,
   input : String,
@@ -1398,6 +1410,7 @@ pub fn QuiverUiAdapter::import_share_url(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_share_text)
 pub fn QuiverUiAdapter::import_share_text(
   self : QuiverUiAdapter,
   input : String,
@@ -1409,12 +1422,13 @@ pub fn QuiverUiAdapter::import_share_text(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_text_auto)
 pub fn QuiverUiAdapter::import_text_auto(
   self : QuiverUiAdapter,
   input : String,
   default_renderer~ : String = "canvas",
 ) -> QuiverUiImportResult raise {
-  if quiver_ui_looks_like_share_reference(input) {
+  if quiver_ui_looks_like_share_reference(input) && !input.contains("<iframe") {
     return self.import_share_text(input, default_renderer~)
   }
   if quiver_ui_looks_like_tikz(input) {
@@ -1434,12 +1448,14 @@ pub fn QuiverUiAdapter::import_text_auto(
     macro_url: None,
     macro_text: None,
     renderer: None,
+    from_share_url: false,
     embed: false,
     error: None,
   }
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_tikz_cd)
 pub fn QuiverUiAdapter::import_tikz_cd(
   self : QuiverUiAdapter,
   input : String,
@@ -1471,11 +1487,13 @@ pub fn QuiverUiAdapter::import_tikz_cd(
     macro_url: imported.macro_url,
     macro_text: imported.macro_text,
     renderer: imported.renderer,
+    from_share_url: imported.from_share_url,
     embed: imported.embed,
   })
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_fletcher)
 pub fn QuiverUiAdapter::import_fletcher(
   self : QuiverUiAdapter,
   input : String,
@@ -1487,6 +1505,7 @@ pub fn QuiverUiAdapter::import_fletcher(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_html_embed)
 pub fn QuiverUiAdapter::import_html_embed(
   self : QuiverUiAdapter,
   input : String,
@@ -1501,10 +1520,11 @@ pub fn QuiverUiAdapter::import_html_embed(
 pub fn QuiverUiImportResult::to_json_string(
   self : QuiverUiImportResult,
 ) -> String {
-  quiver_ui_import_result_json(self).stringify()
+  self.to_json().stringify()
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_share_url_json)
 pub fn QuiverUiAdapter::import_share_url_json(
   self : QuiverUiAdapter,
   input : String,
@@ -1514,6 +1534,7 @@ pub fn QuiverUiAdapter::import_share_url_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_share_text_json)
 pub fn QuiverUiAdapter::import_share_text_json(
   self : QuiverUiAdapter,
   input : String,
@@ -1523,6 +1544,7 @@ pub fn QuiverUiAdapter::import_share_text_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_text_auto_json)
 pub fn QuiverUiAdapter::import_text_auto_json(
   self : QuiverUiAdapter,
   input : String,
@@ -1532,6 +1554,7 @@ pub fn QuiverUiAdapter::import_text_auto_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_tikz_cd_json)
 pub fn QuiverUiAdapter::import_tikz_cd_json(
   self : QuiverUiAdapter,
   input : String,
@@ -1541,6 +1564,7 @@ pub fn QuiverUiAdapter::import_tikz_cd_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_fletcher_json)
 pub fn QuiverUiAdapter::import_fletcher_json(
   self : QuiverUiAdapter,
   input : String,
@@ -1550,6 +1574,7 @@ pub fn QuiverUiAdapter::import_fletcher_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_import_html_embed_json)
 pub fn QuiverUiAdapter::import_html_embed_json(
   self : QuiverUiAdapter,
   input : String,
@@ -1559,6 +1584,7 @@ pub fn QuiverUiAdapter::import_html_embed_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_paste_base64_selection)
 pub fn QuiverUiAdapter::paste_base64_selection(
   self : QuiverUiAdapter,
   payload : String,
@@ -1587,6 +1613,7 @@ pub fn QuiverUiSelectionImportResult::to_json_string(
 }
 
 ///|
+#as_free_fn(ffi_adapter_paste_base64_selection_json)
 pub fn QuiverUiAdapter::paste_base64_selection_json(
   self : QuiverUiAdapter,
   payload : String,
@@ -1600,6 +1627,7 @@ pub fn QuiverUiAdapter::paste_base64_selection_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_add_vertex)
 pub fn QuiverUiAdapter::add_vertex(
   self : QuiverUiAdapter,
   label : String,
@@ -1615,6 +1643,7 @@ pub fn QuiverUiAdapter::add_vertex(
 }
 
 ///|
+#as_free_fn(ffi_adapter_add_edge)
 pub fn QuiverUiAdapter::add_edge(
   self : QuiverUiAdapter,
   source_id : Int32,
@@ -2336,6 +2365,7 @@ pub fn QuiverUiAdapter::reverse_dependencies_of(
 }
 
 ///|
+#as_free_fn(ffi_adapter_transitive_dependencies)
 pub fn QuiverUiAdapter::transitive_dependencies(
   self : QuiverUiAdapter,
   roots : Array[Int32],
@@ -2391,6 +2421,7 @@ pub fn QuiverUiAdapter::export_base64_state(self : QuiverUiAdapter) -> String {
 }
 
 ///|
+#as_free_fn(ffi_adapter_export_base64_selection)
 pub fn QuiverUiAdapter::export_base64_selection(
   self : QuiverUiAdapter,
   selected_ids : Array[Int32],
@@ -2400,6 +2431,7 @@ pub fn QuiverUiAdapter::export_base64_selection(
 }
 
 ///|
+#as_free_fn(ffi_adapter_export_tikz_cd)
 pub fn QuiverUiAdapter::export_tikz_cd(
   self : QuiverUiAdapter,
   settings~ : TikzCdExportSettings = TikzCdExportSettings::default(),
@@ -2411,10 +2443,11 @@ pub fn QuiverUiAdapter::export_tikz_cd(
 
 ///|
 pub fn TikzCdExportResult::to_json_string(self : TikzCdExportResult) -> String {
-  quiver_ui_tikz_export_result_json(self).stringify()
+  self.to_json().stringify()
 }
 
 ///|
+#as_free_fn(ffi_adapter_export_tikz_cd_json)
 pub fn QuiverUiAdapter::export_tikz_cd_json(
   self : QuiverUiAdapter,
   settings~ : TikzCdExportSettings = TikzCdExportSettings::default(),
@@ -2425,6 +2458,7 @@ pub fn QuiverUiAdapter::export_tikz_cd_json(
 }
 
 ///|
+#as_free_fn(ffi_adapter_export_fletcher)
 pub fn QuiverUiAdapter::export_fletcher(
   self : QuiverUiAdapter,
   settings~ : FletcherExportSettings = FletcherExportSettings::default(),
@@ -2434,6 +2468,7 @@ pub fn QuiverUiAdapter::export_fletcher(
 }
 
 ///|
+#as_free_fn(ffi_adapter_export_html_embed)
 pub fn QuiverUiAdapter::export_html_embed(
   self : QuiverUiAdapter,
   settings : HtmlEmbedExportSettings,
@@ -2443,16 +2478,19 @@ pub fn QuiverUiAdapter::export_html_embed(
 }
 
 ///|
+#export_name("ffi_adapter_new")
 pub fn ffi_adapter_new() -> QuiverUiAdapter {
   QuiverUiAdapter::new()
 }
 
 ///|
+#export_name("ffi_adapter_reset")
 pub fn ffi_adapter_reset(adapter : QuiverUiAdapter) -> Unit {
   adapter.reset()
 }
 
 ///|
+#export_name("ffi_adapter_import_base64")
 pub fn ffi_adapter_import_base64(
   adapter : QuiverUiAdapter,
   payload : String,
@@ -2461,147 +2499,164 @@ pub fn ffi_adapter_import_base64(
 }
 
 ///|
-pub fn ffi_adapter_import_share_url(
+// #export_name requires positional options; #as_free_fn preserves MoonBit defaults.
+#export_name("ffi_adapter_import_share_url")
+pub fn js_adapter_import_share_url(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> QuiverUiImportResult raise {
-  adapter.import_share_url(input, default_renderer~)
+  adapter.import_share_url(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_share_url_json(
+#export_name("ffi_adapter_import_share_url_json")
+pub fn js_adapter_import_share_url_json(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> String raise {
-  adapter.import_share_url_json(input, default_renderer~)
+  adapter.import_share_url_json(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_share_text(
+#export_name("ffi_adapter_import_share_text")
+pub fn js_adapter_import_share_text(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> QuiverUiImportResult raise {
-  adapter.import_share_text(input, default_renderer~)
+  adapter.import_share_text(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_share_text_json(
+#export_name("ffi_adapter_import_share_text_json")
+pub fn js_adapter_import_share_text_json(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> String raise {
-  adapter.import_share_text_json(input, default_renderer~)
+  adapter.import_share_text_json(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_text_auto(
+#export_name("ffi_adapter_import_text_auto")
+pub fn js_adapter_import_text_auto(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> QuiverUiImportResult raise {
-  adapter.import_text_auto(input, default_renderer~)
+  adapter.import_text_auto(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_text_auto_json(
+#export_name("ffi_adapter_import_text_auto_json")
+pub fn js_adapter_import_text_auto_json(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> String raise {
-  adapter.import_text_auto_json(input, default_renderer~)
+  adapter.import_text_auto_json(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_tikz_cd(
+#export_name("ffi_adapter_import_tikz_cd")
+pub fn js_adapter_import_tikz_cd(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> QuiverUiImportResult {
-  adapter.import_tikz_cd(input, default_renderer~)
+  adapter.import_tikz_cd(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_tikz_cd_json(
+#export_name("ffi_adapter_import_tikz_cd_json")
+pub fn js_adapter_import_tikz_cd_json(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> String {
-  adapter.import_tikz_cd_json(input, default_renderer~)
+  adapter.import_tikz_cd_json(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_fletcher(
+#export_name("ffi_adapter_import_fletcher")
+pub fn js_adapter_import_fletcher(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> QuiverUiImportResult raise {
-  adapter.import_fletcher(input, default_renderer~)
+  adapter.import_fletcher(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_fletcher_json(
+#export_name("ffi_adapter_import_fletcher_json")
+pub fn js_adapter_import_fletcher_json(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> String raise {
-  adapter.import_fletcher_json(input, default_renderer~)
+  adapter.import_fletcher_json(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_html_embed(
+#export_name("ffi_adapter_import_html_embed")
+pub fn js_adapter_import_html_embed(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> QuiverUiImportResult raise {
-  adapter.import_html_embed(input, default_renderer~)
+  adapter.import_html_embed(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_import_html_embed_json(
+#export_name("ffi_adapter_import_html_embed_json")
+pub fn js_adapter_import_html_embed_json(
   adapter : QuiverUiAdapter,
   input : String,
-  default_renderer~ : String = "canvas",
+  default_renderer : String?,
 ) -> String raise {
-  adapter.import_html_embed_json(input, default_renderer~)
+  adapter.import_html_embed_json(input, default_renderer?)
 }
 
 ///|
-pub fn ffi_adapter_paste_base64_selection(
+#export_name("ffi_adapter_paste_base64_selection")
+pub fn js_adapter_paste_base64_selection(
   adapter : QuiverUiAdapter,
   payload : String,
   origin_x : Int32,
   origin_y : Int32,
-  start_id~ : Int32 = 1,
+  start_id : Int32?,
 ) -> QuiverUiSelectionImportResult raise {
-  adapter.paste_base64_selection(payload, origin_x, origin_y, start_id~)
+  adapter.paste_base64_selection(payload, origin_x, origin_y, start_id?)
 }
 
 ///|
-pub fn ffi_adapter_paste_base64_selection_json(
+#export_name("ffi_adapter_paste_base64_selection_json")
+pub fn js_adapter_paste_base64_selection_json(
   adapter : QuiverUiAdapter,
   payload : String,
   origin_x : Int32,
   origin_y : Int32,
-  start_id~ : Int32 = 1,
+  start_id : Int32?,
 ) -> String raise {
-  adapter.paste_base64_selection_json(payload, origin_x, origin_y, start_id~)
+  adapter.paste_base64_selection_json(payload, origin_x, origin_y, start_id?)
 }
 
 ///|
-pub fn ffi_adapter_add_vertex(
+#export_name("ffi_adapter_add_vertex")
+pub fn js_adapter_add_vertex(
   adapter : QuiverUiAdapter,
   label : String,
   x : Int32,
   y : Int32,
-  label_colour~ : Colour = Colour::black(),
+  label_colour : Colour?,
 ) -> Int32 {
-  adapter.add_vertex(label, x, y, label_colour~)
+  adapter.add_vertex(label, x, y, label_colour?)
 }
 
 ///|
+#export_name("ffi_adapter_add_vertex_json")
 pub fn ffi_adapter_add_vertex_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2610,18 +2665,20 @@ pub fn ffi_adapter_add_vertex_json(
 }
 
 ///|
-pub fn ffi_adapter_add_edge(
+#export_name("ffi_adapter_add_edge")
+pub fn js_adapter_add_edge(
   adapter : QuiverUiAdapter,
   source_id : Int32,
   target_id : Int32,
-  label~ : String = "",
-  options~ : EdgeOptions = EdgeOptions::at_level(1),
-  label_colour~ : Colour = Colour::black(),
+  label : String?,
+  options : EdgeOptions?,
+  label_colour : Colour?,
 ) -> Int32 {
-  adapter.add_edge(source_id, target_id, label~, options~, label_colour~)
+  adapter.add_edge(source_id, target_id, label?, options?, label_colour?)
 }
 
 ///|
+#export_name("ffi_adapter_add_edge_json")
 pub fn ffi_adapter_add_edge_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2630,6 +2687,7 @@ pub fn ffi_adapter_add_edge_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_cell_label")
 pub fn ffi_adapter_set_cell_label(
   adapter : QuiverUiAdapter,
   cell_id : Int32,
@@ -2639,6 +2697,7 @@ pub fn ffi_adapter_set_cell_label(
 }
 
 ///|
+#export_name("ffi_adapter_set_cell_label_json")
 pub fn ffi_adapter_set_cell_label_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2647,6 +2706,7 @@ pub fn ffi_adapter_set_cell_label_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_cell_label_colour")
 pub fn ffi_adapter_set_cell_label_colour(
   adapter : QuiverUiAdapter,
   cell_id : Int32,
@@ -2656,6 +2716,7 @@ pub fn ffi_adapter_set_cell_label_colour(
 }
 
 ///|
+#export_name("ffi_adapter_set_cell_label_colour_json")
 pub fn ffi_adapter_set_cell_label_colour_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2664,6 +2725,7 @@ pub fn ffi_adapter_set_cell_label_colour_json(
 }
 
 ///|
+#export_name("ffi_adapter_move_vertex")
 pub fn ffi_adapter_move_vertex(
   adapter : QuiverUiAdapter,
   vertex_id : Int32,
@@ -2674,6 +2736,7 @@ pub fn ffi_adapter_move_vertex(
 }
 
 ///|
+#export_name("ffi_adapter_move_vertex_json")
 pub fn ffi_adapter_move_vertex_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2682,6 +2745,7 @@ pub fn ffi_adapter_move_vertex_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_options")
 pub fn ffi_adapter_set_edge_options(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2691,6 +2755,7 @@ pub fn ffi_adapter_set_edge_options(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_options_json")
 pub fn ffi_adapter_set_edge_options_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2699,6 +2764,7 @@ pub fn ffi_adapter_set_edge_options_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_label_alignment")
 pub fn ffi_adapter_set_edge_label_alignment(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2708,6 +2774,7 @@ pub fn ffi_adapter_set_edge_label_alignment(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_label_alignment_json")
 pub fn ffi_adapter_set_edge_label_alignment_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2716,6 +2783,7 @@ pub fn ffi_adapter_set_edge_label_alignment_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_label_position")
 pub fn ffi_adapter_set_edge_label_position(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2725,6 +2793,7 @@ pub fn ffi_adapter_set_edge_label_position(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_label_position_json")
 pub fn ffi_adapter_set_edge_label_position_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2733,6 +2802,7 @@ pub fn ffi_adapter_set_edge_label_position_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_offset")
 pub fn ffi_adapter_set_edge_offset(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2742,6 +2812,7 @@ pub fn ffi_adapter_set_edge_offset(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_offset_json")
 pub fn ffi_adapter_set_edge_offset_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2750,6 +2821,7 @@ pub fn ffi_adapter_set_edge_offset_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_curve")
 pub fn ffi_adapter_set_edge_curve(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2759,6 +2831,7 @@ pub fn ffi_adapter_set_edge_curve(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_curve_json")
 pub fn ffi_adapter_set_edge_curve_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2767,6 +2840,7 @@ pub fn ffi_adapter_set_edge_curve_json(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_shorten")
 pub fn ffi_adapter_set_edge_shorten(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2777,6 +2851,7 @@ pub fn ffi_adapter_set_edge_shorten(
 }
 
 ///|
+#export_name("ffi_adapter_set_edge_shorten_json")
 pub fn ffi_adapter_set_edge_shorten_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2785,6 +2860,7 @@ pub fn ffi_adapter_set_edge_shorten_json(
 }
 
 ///|
+#export_name("ffi_adapter_reconnect_edge")
 pub fn ffi_adapter_reconnect_edge(
   adapter : QuiverUiAdapter,
   edge_id : Int32,
@@ -2795,6 +2871,7 @@ pub fn ffi_adapter_reconnect_edge(
 }
 
 ///|
+#export_name("ffi_adapter_reconnect_edge_json")
 pub fn ffi_adapter_reconnect_edge_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2803,6 +2880,7 @@ pub fn ffi_adapter_reconnect_edge_json(
 }
 
 ///|
+#export_name("ffi_adapter_apply_mutation_batch")
 pub fn ffi_adapter_apply_mutation_batch(
   adapter : QuiverUiAdapter,
   batch : QuiverUiMutationBatch,
@@ -2811,6 +2889,7 @@ pub fn ffi_adapter_apply_mutation_batch(
 }
 
 ///|
+#export_name("ffi_adapter_apply_mutation_batch_json")
 pub fn ffi_adapter_apply_mutation_batch_json(
   adapter : QuiverUiAdapter,
   batch_json : String,
@@ -2819,6 +2898,7 @@ pub fn ffi_adapter_apply_mutation_batch_json(
 }
 
 ///|
+#export_name("ffi_adapter_remove")
 pub fn ffi_adapter_remove(
   adapter : QuiverUiAdapter,
   cell_id : Int32,
@@ -2828,6 +2908,7 @@ pub fn ffi_adapter_remove(
 }
 
 ///|
+#export_name("ffi_adapter_remove_json")
 pub fn ffi_adapter_remove_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2836,11 +2917,13 @@ pub fn ffi_adapter_remove_json(
 }
 
 ///|
+#export_name("ffi_adapter_flush")
 pub fn ffi_adapter_flush(adapter : QuiverUiAdapter, when : Int32) -> Unit {
   adapter.flush(when)
 }
 
 ///|
+#export_name("ffi_adapter_flush_json")
 pub fn ffi_adapter_flush_json(
   adapter : QuiverUiAdapter,
   input_json : String,
@@ -2849,26 +2932,31 @@ pub fn ffi_adapter_flush_json(
 }
 
 ///|
+#export_name("ffi_adapter_all_cells")
 pub fn ffi_adapter_all_cells(adapter : QuiverUiAdapter) -> Array[CellData] {
   adapter.all_cells()
 }
 
 ///|
+#export_name("ffi_adapter_all_cell_ids")
 pub fn ffi_adapter_all_cell_ids(adapter : QuiverUiAdapter) -> Array[Int32] {
   adapter.all_cell_ids()
 }
 
 ///|
+#export_name("ffi_adapter_snapshot")
 pub fn ffi_adapter_snapshot(adapter : QuiverUiAdapter) -> QuiverUiSnapshot {
   adapter.snapshot()
 }
 
 ///|
+#export_name("ffi_adapter_snapshot_json")
 pub fn ffi_adapter_snapshot_json(adapter : QuiverUiAdapter) -> String {
   adapter.snapshot_json()
 }
 
 ///|
+#export_name("ffi_adapter_dependencies_of")
 pub fn ffi_adapter_dependencies_of(
   adapter : QuiverUiAdapter,
   cell_id : Int32,
@@ -2877,6 +2965,7 @@ pub fn ffi_adapter_dependencies_of(
 }
 
 ///|
+#export_name("ffi_adapter_reverse_dependencies_of")
 pub fn ffi_adapter_reverse_dependencies_of(
   adapter : QuiverUiAdapter,
   cell_id : Int32,
@@ -2885,15 +2974,17 @@ pub fn ffi_adapter_reverse_dependencies_of(
 }
 
 ///|
-pub fn ffi_adapter_transitive_dependencies(
+#export_name("ffi_adapter_transitive_dependencies")
+pub fn js_adapter_transitive_dependencies(
   adapter : QuiverUiAdapter,
   roots : Array[Int32],
-  exclude_roots~ : Bool = false,
+  exclude_roots : Bool?,
 ) -> Array[Int32] {
-  adapter.transitive_dependencies(roots, exclude_roots~)
+  adapter.transitive_dependencies(roots, exclude_roots?)
 }
 
 ///|
+#export_name("ffi_adapter_transitive_reverse_dependencies")
 pub fn ffi_adapter_transitive_reverse_dependencies(
   adapter : QuiverUiAdapter,
   roots : Array[Int32],
@@ -2902,6 +2993,7 @@ pub fn ffi_adapter_transitive_reverse_dependencies(
 }
 
 ///|
+#export_name("ffi_adapter_connected_components")
 pub fn ffi_adapter_connected_components(
   adapter : QuiverUiAdapter,
   roots : Array[Int32],
@@ -2930,53 +3022,59 @@ pub fn ffi_adapter_suggest_edge_options(
 }
 
 ///|
+#export_name("ffi_adapter_export_base64")
 pub fn ffi_adapter_export_base64(adapter : QuiverUiAdapter) -> String {
   adapter.export_base64_state()
 }
 
 ///|
-pub fn ffi_adapter_export_base64_selection(
+#export_name("ffi_adapter_export_base64_selection")
+pub fn js_adapter_export_base64_selection(
   adapter : QuiverUiAdapter,
   selected_ids : Array[Int32],
-  include_dependencies~ : Bool = true,
+  include_dependencies : Bool?,
 ) -> String {
-  adapter.export_base64_selection(selected_ids, include_dependencies~)
+  adapter.export_base64_selection(selected_ids, include_dependencies?)
 }
 
 ///|
-pub fn ffi_adapter_export_tikz_cd(
+#export_name("ffi_adapter_export_tikz_cd")
+pub fn js_adapter_export_tikz_cd(
   adapter : QuiverUiAdapter,
-  settings~ : TikzCdExportSettings = TikzCdExportSettings::default(),
-  options~ : TikzCdExportOptions = TikzCdExportOptions::default(),
-  definitions~ : TikzCdExportDefinitions = TikzCdExportDefinitions::default(),
+  settings : TikzCdExportSettings?,
+  options : TikzCdExportOptions?,
+  definitions : TikzCdExportDefinitions?,
 ) -> TikzCdExportResult {
-  adapter.export_tikz_cd(settings~, options~, definitions~)
+  adapter.export_tikz_cd(settings?, options?, definitions?)
 }
 
 ///|
-pub fn ffi_adapter_export_tikz_cd_json(
+#export_name("ffi_adapter_export_tikz_cd_json")
+pub fn js_adapter_export_tikz_cd_json(
   adapter : QuiverUiAdapter,
-  settings~ : TikzCdExportSettings = TikzCdExportSettings::default(),
-  options~ : TikzCdExportOptions = TikzCdExportOptions::default(),
-  definitions~ : TikzCdExportDefinitions = TikzCdExportDefinitions::default(),
+  settings : TikzCdExportSettings?,
+  options : TikzCdExportOptions?,
+  definitions : TikzCdExportDefinitions?,
 ) -> String {
-  adapter.export_tikz_cd_json(settings~, options~, definitions~)
+  adapter.export_tikz_cd_json(settings?, options?, definitions?)
 }
 
 ///|
-pub fn ffi_adapter_export_fletcher(
+#export_name("ffi_adapter_export_fletcher")
+pub fn js_adapter_export_fletcher(
   adapter : QuiverUiAdapter,
-  settings~ : FletcherExportSettings = FletcherExportSettings::default(),
-  options~ : FletcherExportOptions = FletcherExportOptions::default(),
+  settings : FletcherExportSettings?,
+  options : FletcherExportOptions?,
 ) -> String {
-  adapter.export_fletcher(settings~, options~)
+  adapter.export_fletcher(settings?, options?)
 }
 
 ///|
-pub fn ffi_adapter_export_html_embed(
+#export_name("ffi_adapter_export_html_embed")
+pub fn js_adapter_export_html_embed(
   adapter : QuiverUiAdapter,
   settings : HtmlEmbedExportSettings,
-  options~ : HtmlEmbedExportOptions = HtmlEmbedExportOptions::default(),
+  options : HtmlEmbedExportOptions?,
 ) -> String {
-  adapter.export_html_embed(settings, options~)
+  adapter.export_html_embed(settings, options?)
 }

@@ -251,6 +251,7 @@ fn fletcher_wrap_output(
   settings : FletcherExportSettings,
   options : FletcherExportOptions,
   lines : Array[String],
+  browser_share : Bool,
 ) -> String {
   let body = lines.join("\n")
   let diagram = if body == "" {
@@ -270,6 +271,7 @@ fn fletcher_wrap_output(
       options.macro_url,
       macro_text?=options.macro_text,
       renderer?=options.renderer,
+      browser_share~,
     ),
     "\n#",
     wrapped,
@@ -281,6 +283,7 @@ pub fn Quiver::export_fletcher_result(
   self : Quiver,
   settings~ : FletcherExportSettings = FletcherExportSettings::default(),
   options~ : FletcherExportOptions = FletcherExportOptions::default(),
+  browser_share~ : Bool = false,
 ) -> FletcherExportResult {
   let incompatibilities : Set[String] = Set([])
   let vertices : Array[Vertex] = []
@@ -440,7 +443,7 @@ pub fn Quiver::export_fletcher_result(
   }
 
   {
-    data: fletcher_wrap_output(self, settings, options, lines),
+    data: fletcher_wrap_output(self, settings, options, lines, browser_share),
     metadata: { fletcher_incompatibilities: incompatibilities.to_array() },
   }
 }

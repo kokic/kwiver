@@ -1052,7 +1052,7 @@ fn tikz_parse_bend_curve_magnitude(value : String) -> Int32? {
 }
 
 ///|
-fn tikz_take_braced_group(input : String) -> (String, String)? {
+fn latex_take_braced_group(input : String) -> (String, String)? {
   let text = input.trim().to_owned()
   if !text.has_prefix("{") {
     return None
@@ -1062,6 +1062,10 @@ fn tikz_take_braced_group(input : String) -> (String, String)? {
   let mut i = 0
   while i < text.length() {
     let ch = text.unsafe_get(i)
+    if ch == '\\' {
+      i = i + 2
+      continue
+    }
     if ch == '{' {
       depth = depth + 1
     } else if ch == '}' {
@@ -1079,9 +1083,9 @@ fn tikz_take_braced_group(input : String) -> (String, String)? {
 
 ///|
 fn tikz_parse_between_option(value : String) -> (Int32, Int32)? {
-  match tikz_take_braced_group(value) {
+  match latex_take_braced_group(value) {
     Some((source_text, rest)) =>
-      match tikz_take_braced_group(rest) {
+      match latex_take_braced_group(rest) {
         Some((target_text, _)) =>
           match
             (
@@ -1250,38 +1254,7 @@ fn tikz_parse_rgb_255_colour(value : String) -> Colour? {
               tikz_parse_rgb_255_component(green_text),
               tikz_parse_rgb_255_component(blue_text),
             ) {
-            (Some(r_int), Some(g_int), Some(b_int)) => {
-              let r = r_int.to_double() / 255.0
-              let g = g_int.to_double() / 255.0
-              let b = b_int.to_double() / 255.0
-              let max_channel = Double::max(r, Double::max(g, b))
-              let min_channel = Double::min(r, Double::min(g, b))
-              let delta = max_channel - min_channel
-              let l = (max_channel + min_channel) / 2.0
-              if delta == 0.0 {
-                return Some(
-                  Colour::new(0, 0, tikz_round_to_int(l * 100.0), 1.0),
-                )
-              }
-
-              let abs_l = Double::abs(2.0 * l - 1.0)
-              let s = delta / (1.0 - abs_l)
-              let h = if max_channel == r {
-                60.0 * tikz_mod((g - b) / delta, 6.0)
-              } else if max_channel == g {
-                60.0 * ((b - r) / delta + 2.0)
-              } else {
-                60.0 * ((r - g) / delta + 4.0)
-              }
-              Some(
-                Colour::new(
-                  tikz_round_to_int(h),
-                  tikz_round_to_int(s * 100.0),
-                  tikz_round_to_int(l * 100.0),
-                  1.0,
-                ),
-              )
-            }
+            (Some(r), Some(g), Some(b)) => Some(Colour::from_rgb(r, g, b))
             _ => None
           }
         }
@@ -4297,6 +4270,7 @@ fn tikz_try_import_success(
     macro_url: result.macro_url,
     macro_text: result.macro_text,
     renderer: result.renderer,
+    from_share_url: result.from_share_url,
     embed: result.embed,
     error: None,
   }
@@ -4311,6 +4285,7 @@ fn tikz_try_import_minimal(input : String) -> TikzCdTryImportResult {
         macro_url: None,
         macro_text: None,
         renderer: None,
+        from_share_url: false,
         embed: false,
       })
     Err(error) => tikz_try_import_failure(error)
@@ -4325,6 +4300,7 @@ fn tikz_try_import_failure(error : TikzCdImportError) -> TikzCdTryImportResult {
     macro_url: None,
     macro_text: None,
     renderer: None,
+    from_share_url: false,
     embed: false,
     error: Some(error),
   }

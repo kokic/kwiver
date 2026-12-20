@@ -12,12 +12,12 @@ fn assert_close_curve(
 ///|
 test "arrow curve model bezier endpoints and svg" {
   let options = @engine.EdgeOptions::default().with_shape_bezier()
-  let model = ArrowCurveModel::new(
+  let model = @geometry.ArrowCurveModel::new(
     @engine.Point::new(0.0, 0.0),
     @engine.Point::new(100.0, 0.0),
     options,
   )
-  let interval = ArrowCurveInterval::full()
+  let interval = @geometry.ArrowCurveInterval::full()
   let start = model.sample(interval.start_t)
   let end = model.sample(interval.end_t)
   let svg = model.path_svg(interval)
@@ -37,12 +37,12 @@ test "arrow curve model shorten interval on straight line" {
   let options = @engine.EdgeOptions::default()
     .with_shape_bezier()
     .with_shorten(10, 20)
-  let model = ArrowCurveModel::new(
+  let model = @geometry.ArrowCurveModel::new(
     @engine.Point::new(0.0, 0.0),
     @engine.Point::new(100.0, 0.0),
     options,
   )
-  let shortened = model.shorten_interval(ArrowCurveInterval::full())
+  let shortened = model.shorten_interval(@geometry.ArrowCurveInterval::full())
 
   assert_close_curve(shortened.start_t, 0.1, tolerance=0.02)
   assert_close_curve(shortened.end_t, 0.8, tolerance=0.02)
@@ -54,7 +54,7 @@ test "arrow curve model loop arc has finite midpoint" {
     .with_shape_arc()
     .with_radius(3)
     .with_angle(45)
-  let model = ArrowCurveModel::new(
+  let model = @geometry.ArrowCurveModel::new(
     @engine.Point::new(0.0, 0.0),
     @engine.Point::new(0.0, 0.0),
     options,

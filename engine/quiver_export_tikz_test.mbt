@@ -10,7 +10,7 @@ fn has_string(values : Array[String], target : String) -> Bool {
 
 ///|
 fn has_dependency_reason(
-  metadata : TikzCdExportMetadata,
+  metadata : @engine.TikzCdExportMetadata,
   package_name : String,
   reason : String,
 ) -> Bool {
@@ -21,10 +21,10 @@ fn has_dependency_reason(
 }
 
 ///|
-fn tikz_test_find_edge_by_label(quiver : Quiver, label : String) -> Edge? {
+fn tikz_test_find_edge_by_label(quiver : @engine.Quiver, label : String) -> @engine.Edge? {
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Edge(edge) => if edge.cell.label == label { return Some(edge) }
+      @engine.CellData::Edge(edge) => if edge.cell.label == label { return Some(edge) }
       _ => ()
     }
   }
@@ -32,10 +32,10 @@ fn tikz_test_find_edge_by_label(quiver : Quiver, label : String) -> Edge? {
 }
 
 ///|
-fn tikz_test_find_vertex_id_by_label(quiver : Quiver, label : String) -> Int32? {
+fn tikz_test_find_vertex_id_by_label(quiver : @engine.Quiver, label : String) -> Int32? {
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.label == label {
           return Some(vertex.cell.id)
         }
@@ -46,10 +46,10 @@ fn tikz_test_find_vertex_id_by_label(quiver : Quiver, label : String) -> Int32? 
 }
 
 ///|
-fn tikz_test_find_vertex_by_label(quiver : Quiver, label : String) -> Vertex? {
+fn tikz_test_find_vertex_by_label(quiver : @engine.Quiver, label : String) -> @engine.Vertex? {
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.label == label {
           return Some(vertex)
         }
@@ -61,10 +61,10 @@ fn tikz_test_find_vertex_by_label(quiver : Quiver, label : String) -> Vertex? {
 
 ///|
 fn tikz_test_find_edge_by_vertex_labels(
-  quiver : Quiver,
+  quiver : @engine.Quiver,
   source_label : String,
   target_label : String,
-) -> Edge? {
+) -> @engine.Edge? {
   let source_id = match
     tikz_test_find_vertex_id_by_label(quiver, source_label) {
     Some(value) => value
@@ -78,7 +78,7 @@ fn tikz_test_find_edge_by_vertex_labels(
 
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Edge(edge) =>
+      @engine.CellData::Edge(edge) =>
         if edge.source == source_id && edge.target == target_id {
           return Some(edge)
         }
@@ -90,7 +90,7 @@ fn tikz_test_find_edge_by_vertex_labels(
 
 ///|
 priv struct TikzTestImportSuccess {
-  quiver : Quiver
+  quiver : @engine.Quiver
   macro_url : String?
   renderer : String?
   embed : Bool
@@ -101,7 +101,7 @@ fn tikz_test_import_success(
   input : String,
   default_renderer~ : String = "canvas",
 ) -> TikzTestImportSuccess {
-  let imported = Quiver::try_import_tikz_cd_result(input, default_renderer~)
+  let imported = @engine.Quiver::try_import_tikz_cd_result(input, default_renderer~)
   if !imported.ok {
     match imported.error {
       Some(error) => abort(error.message)
@@ -124,7 +124,7 @@ fn tikz_test_import_success(
 fn tikz_test_import_quiver(
   input : String,
   default_renderer~ : String = "canvas",
-) -> Quiver {
+) -> @engine.Quiver {
   tikz_test_import_success(input, default_renderer~).quiver
 }
 
@@ -138,7 +138,7 @@ fn tikz_test_assert_import_failure(
   } else {
     ["[", context, "] "].join("")
   }
-  let imported = Quiver::try_import_tikz_cd_result(input)
+  let imported = @engine.Quiver::try_import_tikz_cd_result(input)
   if imported.ok {
     abort([message_prefix, "expected import failure"].join(""))
   }
@@ -169,7 +169,7 @@ fn tikz_test_assert_import_failure(
 
 ///|
 fn tikz_parser_corpus_engine_context(
-  parser_case : TikzParserCorpusManifestCase,
+  parser_case : @engine.TikzParserCorpusManifestCase,
 ) -> String {
   match parser_case.engine_context {
     Some(context) => context
@@ -179,12 +179,12 @@ fn tikz_parser_corpus_engine_context(
 
 ///|
 test "tikz-cd export basic vertex grid and arrow" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -197,8 +197,8 @@ test "tikz-cd export basic vertex grid and arrow" {
 
 ///|
 test "tikz-cd export prepends base64 comment line" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
 
   let out = quiver.export_tikz_cd()
   inspect(out.has_prefix("% "), content="true")
@@ -207,9 +207,9 @@ test "tikz-cd export prepends base64 comment line" {
 
 ///|
 test "tikz-cd export supports share URL comment with encoded macro_url" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = TikzCdExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.TikzCdExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_macro_url("https://example.com/macros.tex")
 
@@ -223,9 +223,9 @@ test "tikz-cd export supports share URL comment with encoded macro_url" {
 
 ///|
 test "tikz-cd export share URL includes renderer when non-default" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = TikzCdExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.TikzCdExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_renderer("svg")
 
@@ -235,9 +235,9 @@ test "tikz-cd export share URL includes renderer when non-default" {
 
 ///|
 test "tikz-cd export share URL omits renderer when explicitly default" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = TikzCdExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.TikzCdExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_renderer("canvas")
 
@@ -248,8 +248,8 @@ test "tikz-cd export share URL omits renderer when explicitly default" {
 
 ///|
 test "tikz-cd export share URL omits q and macro_url for empty quiver" {
-  let quiver = Quiver::new()
-  let options = TikzCdExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  let options = @engine.TikzCdExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_macro_url("https://example.com/macros.tex")
 
@@ -261,9 +261,9 @@ test "tikz-cd export share URL omits q and macro_url for empty quiver" {
 
 ///|
 test "tikz-cd export without_share_base_url falls back to payload comment" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  let options = TikzCdExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  let options = @engine.TikzCdExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .without_share_base_url()
   let payload = quiver.export_base64_v0()
@@ -274,12 +274,12 @@ test "tikz-cd export without_share_base_url falls back to payload comment" {
 
 ///|
 test "tikz-cd export normalises coordinates to 1-indexed grid" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", -1, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 1)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", -1, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 1)))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "g", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "g", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -290,9 +290,9 @@ test "tikz-cd export normalises coordinates to 1-indexed grid" {
 
 ///|
 test "tikz-cd export uses sparse vertex matrix without trailing empty columns" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 3, 1)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 3, 1)))
 
   let out = quiver.export_tikz_cd()
   inspect(out.contains("A \\\\\n\t&&& B"), content="true")
@@ -301,12 +301,12 @@ test "tikz-cd export uses sparse vertex matrix without trailing empty columns" {
 
 ///|
 test "tikz-cd export formats complex labels like quiver js" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "[a]", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "\\alpha", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "[a]", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "\\alpha", 1, 0)))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "x\\\\y", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "x\\\\y", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -319,20 +319,20 @@ test "tikz-cd export formats complex labels like quiver js" {
 
 ///|
 test "tikz-cd export supports edge-to-vertex via named edge references" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(4, "alpha", 3, 2, EdgeOptions::at_level(2), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(4, "alpha", 3, 2, @engine.EdgeOptions::at_level(2), @engine.Colour::black()),
     ),
   )
   quiver.connect(3, 2, 4)
@@ -349,32 +349,32 @@ test "tikz-cd export supports edge-to-vertex via named edge references" {
 
 ///|
 test "tikz-cd export metadata records dependencies and incompatibilities" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(4, "", 3, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(4, "", 3, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(3, 2, 4)
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_tail("hook")
     .with_style_body("bullet solid")
     .with_style_head("epi")
     .with_shorten(10, 0)
 
   quiver.add(
-    CellData::from_edge(Edge::new(5, "", 4, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(5, "", 4, 2, options, @engine.Colour::black())),
   )
   quiver.connect(4, 2, 5)
 
@@ -416,20 +416,20 @@ test "tikz-cd export metadata records dependencies and incompatibilities" {
 
 ///|
 test "tikz-cd export supports non-edge-aligned references via phantom anchors" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
 
-  let options = EdgeOptions::at_level(2).with_edge_alignment_source(false)
+  let options = @engine.EdgeOptions::at_level(2).with_edge_alignment_source(false)
   quiver.add(
-    CellData::from_edge(Edge::new(4, "alpha", 3, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(4, "alpha", 3, 2, options, @engine.Colour::black())),
   )
   quiver.connect(3, 2, 4)
 
@@ -445,11 +445,11 @@ test "tikz-cd export supports non-edge-aligned references via phantom anchors" {
 
 ///|
 test "tikz-cd export maps basic arrow style options" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_label_alignment_right()
     .with_label_position(70)
     .with_style_tail("maps to")
@@ -457,7 +457,7 @@ test "tikz-cd export maps basic arrow style options" {
     .with_style_head("none")
 
   quiver.add(
-    CellData::from_edge(Edge::new(3, "h", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "h", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -470,16 +470,16 @@ test "tikz-cd export maps basic arrow style options" {
 
 ///|
 test "tikz-cd export maps hook and harpoon side options" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_tail("hook", side="bottom")
     .with_style_head("harpoon", side="bottom")
 
   quiver.add(
-    CellData::from_edge(Edge::new(3, "k", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "k", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -489,26 +489,26 @@ test "tikz-cd export maps hook and harpoon side options" {
 
 ///|
 test "tikz-cd export emits centre/over label options as label-local parameters" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(3, "C", 2, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(3, "C", 2, 0)))
 
-  let centre_options = EdgeOptions::at_level(1)
+  let centre_options = @engine.EdgeOptions::at_level(1)
     .with_label_alignment_centre()
     .with_label_position(60)
   quiver.add(
-    CellData::from_edge(
-      Edge::new(4, "c", 1, 2, centre_options, Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(4, "c", 1, 2, centre_options, @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 4)
 
-  let over_options = EdgeOptions::at_level(1)
+  let over_options = @engine.EdgeOptions::at_level(1)
     .with_label_alignment_over()
     .with_label_position(30)
   quiver.add(
-    CellData::from_edge(Edge::new(5, "o", 2, 3, over_options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(5, "o", 2, 3, over_options, @engine.Colour::black())),
   )
   quiver.connect(2, 3, 5)
 
@@ -522,13 +522,13 @@ test "tikz-cd export emits centre/over label options as label-local parameters" 
 
 ///|
 test "tikz-cd export maps barred arrow body decoration" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_style_body("barred")
+  let options = @engine.EdgeOptions::at_level(1).with_style_body("barred")
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -538,15 +538,15 @@ test "tikz-cd export maps barred arrow body decoration" {
 
 ///|
 test "tikz-cd export maps double barred arrow body decoration with midpoint" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_body("double barred")
     .with_shorten(20, 10)
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -559,15 +559,15 @@ test "tikz-cd export maps double barred arrow body decoration with midpoint" {
 
 ///|
 test "tikz-cd export maps bullet solid arrow body decoration" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_body("bullet solid")
-    .with_colour(Colour::new(0, 100, 50, 1.0))
+    .with_colour(@engine.Colour::new(0, 100, 50, 1.0))
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -577,15 +577,15 @@ test "tikz-cd export maps bullet solid arrow body decoration" {
 
 ///|
 test "tikz-cd export maps bullet hollow arrow body decoration" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_body("bullet hollow")
-    .with_colour(Colour::new(0, 100, 50, 1.0))
+    .with_colour(@engine.Colour::new(0, 100, 50, 1.0))
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -601,17 +601,17 @@ test "tikz-cd export maps bullet hollow arrow body decoration" {
 
 ///|
 test "tikz-cd export maps offset curve and shorten options" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_offset(2)
     .with_curve(-1)
     .with_shorten(10, 20)
 
   quiver.add(
-    CellData::from_edge(Edge::new(3, "m", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "m", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -623,16 +623,16 @@ test "tikz-cd export maps offset curve and shorten options" {
 
 ///|
 test "tikz-cd export separates edge and label colours" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_colour(
-    Colour::new(0, 100, 50, 1.0),
+  let options = @engine.EdgeOptions::at_level(1).with_colour(
+    @engine.Colour::new(0, 100, 50, 1.0),
   )
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "c", 1, 2, options, Colour::new(240, 100, 50, 1.0)),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "c", 1, 2, options, @engine.Colour::new(240, 100, 50, 1.0)),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -648,13 +648,13 @@ test "tikz-cd export separates edge and label colours" {
 
 ///|
 test "tikz-cd export uses shared colour option when edge and label colours match" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let green = Colour::new(120, 100, 50, 1.0)
-  let options = EdgeOptions::at_level(1).with_colour(green)
-  quiver.add(CellData::from_edge(Edge::new(3, "p", 1, 2, options, green)))
+  let green = @engine.Colour::new(120, 100, 50, 1.0)
+  let options = @engine.EdgeOptions::at_level(1).with_colour(green)
+  quiver.add(@engine.CellData::from_edge(@engine.Edge::new(3, "p", 1, 2, options, green)))
   quiver.connect(1, 2, 3)
 
   let out = quiver.export_tikz_cd()
@@ -671,18 +671,18 @@ test "tikz-cd export uses shared colour option when edge and label colours match
 
 ///|
 test "tikz-cd export uses draw=none for empty arrow style" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
-    .with_colour(Colour::new(0, 100, 50, 1.0))
+  let options = @engine.EdgeOptions::at_level(1)
+    .with_colour(@engine.Colour::new(0, 100, 50, 1.0))
     .with_style_tail("none")
     .with_style_body("none")
     .with_style_head("none")
 
   quiver.add(
-    CellData::from_edge(Edge::new(3, "e", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "e", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -698,10 +698,10 @@ test "tikz-cd export uses draw=none for empty arrow style" {
 
 ///|
 test "tikz-cd export colours vertex labels" {
-  let quiver = Quiver::new()
+  let quiver = @engine.Quiver::new()
   quiver.add(
-    CellData::from_vertex(
-      Vertex::new(1, "V", 0, 0, Colour::new(300, 100, 50, 1.0)),
+    @engine.CellData::from_vertex(
+      @engine.Vertex::new(1, "V", 0, 0, @engine.Colour::new(300, 100, 50, 1.0)),
     ),
   )
 
@@ -714,18 +714,18 @@ test "tikz-cd export colours vertex labels" {
 
 ///|
 test "tikz-cd export uses named colours from definitions" {
-  let quiver = Quiver::new()
-  let named = Colour::new(30, 100, 50, 1.0)
-  quiver.add(CellData::from_vertex(Vertex::new(1, "V", 0, 0, named)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  let named = @engine.Colour::new(30, 100, 50, 1.0)
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new(1, "V", 0, 0, named)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_colour(named)
+  let options = @engine.EdgeOptions::at_level(1).with_colour(named)
   quiver.add(
-    CellData::from_edge(Edge::new(3, "f", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "f", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
-  let definitions = TikzCdExportDefinitions::default().with_colour(
+  let definitions = @engine.TikzCdExportDefinitions::default().with_colour(
     "myorange", named,
   )
   let out = quiver.export_tikz_cd(definitions~)
@@ -735,22 +735,22 @@ test "tikz-cd export uses named colours from definitions" {
 
 ///|
 test "tikz-cd export sorts edges by source and target position" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(3, "C", 2, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(3, "C", 2, 0)))
 
   // Insert farther edge with smaller id first; output should still place r before rr.
   quiver.add(
-    CellData::from_edge(
-      Edge::new(4, "g", 1, 3, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(4, "g", 1, 3, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 3, 4)
 
   quiver.add(
-    CellData::from_edge(
-      Edge::new(5, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(5, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 5)
@@ -770,12 +770,12 @@ test "tikz-cd export sorts edges by source and target position" {
 
 ///|
 test "tikz-cd export emits loop parameters for self-edge" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
 
-  let options = EdgeOptions::at_level(1).with_radius(3).with_angle(45)
+  let options = @engine.EdgeOptions::at_level(1).with_radius(3).with_angle(45)
   quiver.add(
-    CellData::from_edge(Edge::new(2, "l", 1, 1, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(2, "l", 1, 1, options, @engine.Colour::black())),
   )
   quiver.connect(1, 1, 2)
 
@@ -789,12 +789,12 @@ test "tikz-cd export emits loop parameters for self-edge" {
 
 ///|
 test "tikz-cd export loop supports negative radius" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
 
-  let options = EdgeOptions::at_level(1).with_radius(-2).with_angle(0)
+  let options = @engine.EdgeOptions::at_level(1).with_radius(-2).with_angle(0)
   quiver.add(
-    CellData::from_edge(Edge::new(2, "n", 1, 1, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(2, "n", 1, 1, options, @engine.Colour::black())),
   )
   quiver.connect(1, 1, 2)
 
@@ -806,13 +806,13 @@ test "tikz-cd export loop supports negative radius" {
 
 ///|
 test "tikz-cd export maps adjunction style" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_style_name("adjunction")
+  let options = @engine.EdgeOptions::at_level(1).with_style_name("adjunction")
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -825,14 +825,14 @@ test "tikz-cd export maps adjunction style" {
 
 ///|
 test "tikz-cd export maps adjunction loop rotation from angle option" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_name("adjunction")
     .with_angle(30)
   quiver.add(
-    CellData::from_edge(Edge::new(2, "", 1, 1, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(2, "", 1, 1, options, @engine.Colour::black())),
   )
   quiver.connect(1, 1, 2)
 
@@ -845,16 +845,16 @@ test "tikz-cd export maps adjunction loop rotation from angle option" {
 
 ///|
 test "tikz-cd export maps non-arrow edge colour to decoration text" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_name("adjunction")
-    .with_colour(Colour::new(0, 100, 50, 1.0))
+    .with_colour(@engine.Colour::new(0, 100, 50, 1.0))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "", 1, 2, options, Colour::new(240, 100, 50, 1.0)),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "", 1, 2, options, @engine.Colour::new(240, 100, 50, 1.0)),
     ),
   )
   quiver.connect(1, 2, 3)
@@ -868,15 +868,15 @@ test "tikz-cd export maps non-arrow edge colour to decoration text" {
 
 ///|
 test "tikz-cd export non-arrow shared colour avoids decoration text override" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let green = Colour::new(120, 100, 50, 1.0)
-  let options = EdgeOptions::at_level(1)
+  let green = @engine.Colour::new(120, 100, 50, 1.0)
+  let options = @engine.EdgeOptions::at_level(1)
     .with_style_name("adjunction")
     .with_colour(green)
-  quiver.add(CellData::from_edge(Edge::new(3, "", 1, 2, options, green)))
+  quiver.add(@engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, green)))
   quiver.connect(1, 2, 3)
 
   let out = quiver.export_tikz_cd()
@@ -894,13 +894,13 @@ test "tikz-cd export non-arrow shared colour avoids decoration text override" {
 
 ///|
 test "tikz-cd export maps corner style" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_style_name("corner")
+  let options = @engine.EdgeOptions::at_level(1).with_style_name("corner")
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -915,13 +915,13 @@ test "tikz-cd export maps corner style" {
 
 ///|
 test "tikz-cd export maps corner-inverse style" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let options = EdgeOptions::at_level(1).with_style_name("corner-inverse")
+  let options = @engine.EdgeOptions::at_level(1).with_style_name("corner-inverse")
   quiver.add(
-    CellData::from_edge(Edge::new(3, "", 1, 2, options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(3, "", 1, 2, options, @engine.Colour::black())),
   )
   quiver.connect(1, 2, 3)
 
@@ -936,9 +936,9 @@ test "tikz-cd export maps corner-inverse style" {
 
 ///|
 test "tikz-cd export supports wrapping options" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "X", 0, 0)))
-  let settings = TikzCdExportSettings::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "X", 0, 0)))
+  let settings = @engine.TikzCdExportSettings::default()
     .with_ampersand_replacement()
     .with_cramped()
     .with_centre_diagram()
@@ -954,9 +954,9 @@ test "tikz-cd export supports wrapping options" {
 
 ///|
 test "tikz-cd export maps equal non-normal seps to sep shorthand" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "X", 0, 0)))
-  let options = TikzCdExportOptions::default().with_sep_em(2.70)
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "X", 0, 0)))
+  let options = @engine.TikzCdExportOptions::default().with_sep_em(2.70)
 
   let out = quiver.export_tikz_cd(options~)
   inspect(out.contains("\\begin{tikzcd}[sep=large]"), content="true")
@@ -966,9 +966,9 @@ test "tikz-cd export maps equal non-normal seps to sep shorthand" {
 
 ///|
 test "tikz-cd export maps distinct seps to column and row options" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "X", 0, 0)))
-  let options = TikzCdExportOptions::default()
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "X", 0, 0)))
+  let options = @engine.TikzCdExportOptions::default()
     .with_column_sep_em(2.25)
     .with_row_sep_em(0.90)
 
@@ -981,24 +981,24 @@ test "tikz-cd export maps distinct seps to column and row options" {
 
 ///|
 test "tikz-cd import wrapper roundtrips from exported text and preserves metadata" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "f", 1, 2, EdgeOptions::at_level(1), Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "f", 1, 2, @engine.EdgeOptions::at_level(1), @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
 
-  let options = TikzCdExportOptions::default()
+  let options = @engine.TikzCdExportOptions::default()
     .with_share_base_url("https://q.uiver.app")
     .with_renderer("svg")
     .with_macro_url("https://example.com/macros.tex")
   let out = quiver.export_tikz_cd(options~)
 
   let imported = tikz_test_import_success(out)
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
   match imported.renderer {
     Some(value) => inspect(value, content="svg")
     None => abort("expected renderer")
@@ -1009,50 +1009,50 @@ test "tikz-cd import wrapper roundtrips from exported text and preserves metadat
   }
 
   let imported_quiver = tikz_test_import_quiver(out)
-  inspect(imported_quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported_quiver.all_cell_ids(), content="[1, 2, 3]")
 }
 
 ///|
 test "tikz-cd import wrapper roundtrips exported geometry loops and edge references" {
-  let quiver = Quiver::new()
-  quiver.add(CellData::from_vertex(Vertex::new_black(1, "A", 0, 0)))
-  quiver.add(CellData::from_vertex(Vertex::new_black(2, "B", 1, 0)))
+  let quiver = @engine.Quiver::new()
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(1, "A", 0, 0)))
+  quiver.add(@engine.CellData::from_vertex(@engine.Vertex::new_black(2, "B", 1, 0)))
 
-  let curved_options = EdgeOptions::at_level(1)
+  let curved_options = @engine.EdgeOptions::at_level(1)
     .with_offset(2)
     .with_curve(-1)
     .with_shorten(10, 20)
   quiver.add(
-    CellData::from_edge(
-      Edge::new(3, "m", 1, 2, curved_options, Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(3, "m", 1, 2, curved_options, @engine.Colour::black()),
     ),
   )
   quiver.connect(1, 2, 3)
 
-  let reference_options = EdgeOptions::at_level(2).with_edge_alignment_source(
+  let reference_options = @engine.EdgeOptions::at_level(2).with_edge_alignment_source(
     false,
   )
   quiver.add(
-    CellData::from_edge(
-      Edge::new(4, "alpha", 3, 2, reference_options, Colour::black()),
+    @engine.CellData::from_edge(
+      @engine.Edge::new(4, "alpha", 3, 2, reference_options, @engine.Colour::black()),
     ),
   )
   quiver.connect(3, 2, 4)
 
-  let loop_options = EdgeOptions::at_level(1).with_radius(3).with_angle(45)
+  let loop_options = @engine.EdgeOptions::at_level(1).with_radius(3).with_angle(45)
   quiver.add(
-    CellData::from_edge(Edge::new(5, "l", 1, 1, loop_options, Colour::black())),
+    @engine.CellData::from_edge(@engine.Edge::new(5, "l", 1, 1, loop_options, @engine.Colour::black())),
   )
   quiver.connect(1, 1, 5)
 
   let out = quiver.export_tikz_cd(
-    options=TikzCdExportOptions::default().with_share_base_url(
+    options=@engine.TikzCdExportOptions::default().with_share_base_url(
       "https://q.uiver.app",
     ),
   )
 
   let imported = tikz_test_import_success(out)
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
 
   let a_id = match tikz_test_find_vertex_id_by_label(imported.quiver, "A") {
     Some(value) => value
@@ -1105,7 +1105,7 @@ test "tikz-cd import minimal parser supports handwritten matrix and right arrow"
   inspect(imported.macro_url is None, content="true")
   inspect(imported.renderer is None, content="true")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match
     tikz_test_find_vertex_id_by_label(imported.quiver, "A") {
@@ -1136,7 +1136,7 @@ test "tikz-cd import minimal parser supports starred tikzcd environment" {
   inspect(imported.macro_url is None, content="true")
   inspect(imported.renderer is None, content="true")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match
     tikz_test_find_vertex_id_by_label(imported.quiver, "A") {
@@ -1168,7 +1168,7 @@ test "tikz-cd import minimal parser supports display-math wrapped environment" {
   inspect(imported.macro_url is None, content="true")
   inspect(imported.renderer is None, content="true")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   match tikz_test_find_edge_by_label(imported.quiver, "f") {
     Some(edge) => {
@@ -1190,7 +1190,7 @@ test "tikz-cd import minimal parser supports parenthesis-math wrapped environmen
   inspect(imported.macro_url is None, content="true")
   inspect(imported.renderer is None, content="true")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   match tikz_test_find_edge_by_label(imported.quiver, "f") {
     Some(edge) => {
@@ -1212,7 +1212,7 @@ test "tikz-cd import minimal parser supports double-dollar wrapped environment" 
   inspect(imported.macro_url is None, content="true")
   inspect(imported.renderer is None, content="true")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   match tikz_test_find_edge_by_label(imported.quiver, "f") {
     Some(edge) => {
@@ -1229,7 +1229,7 @@ test "tikz-cd try import rejects unknown diagram options" {
     "\\begin{tikzcd}[foo=bar]\n", "A \\arrow[r, \"f\"] & B\n", "\\end{tikzcd}",
   ].join("")
 
-  let imported = Quiver::try_import_tikz_cd_result(input)
+  let imported = @engine.Quiver::try_import_tikz_cd_result(input)
   inspect(imported.ok, content="false")
   inspect(imported.quiver is None, content="true")
   match imported.error {
@@ -1252,7 +1252,7 @@ test "tikz-cd try import accepts common style diagram key-value options" {
   ].join("")
 
   let imported = tikz_test_import_success(input)
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
   match tikz_test_find_edge_by_label(imported.quiver, "f") {
     Some(edge) => {
       inspect(edge.source == 1, content="true")
@@ -1270,7 +1270,7 @@ test "tikz-cd try import accepts sep slash diagram option variants" {
   ].join("")
 
   let imported = tikz_test_import_success(input)
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
   match tikz_test_find_edge_by_label(imported.quiver, "f") {
     Some(edge) => {
       inspect(edge.source == 1, content="true")
@@ -1286,7 +1286,7 @@ test "tikz-cd try import rejects arrows without target" {
     "",
   )
 
-  let imported = Quiver::try_import_tikz_cd_result(input)
+  let imported = @engine.Quiver::try_import_tikz_cd_result(input)
   inspect(imported.ok, content="false")
   inspect(imported.quiver is None, content="true")
   match imported.error {
@@ -1300,7 +1300,7 @@ test "tikz-cd try import rejects arrows without target" {
 
 ///|
 test "tikz-cd parser corpus imports supported snippets" {
-  let cases = tikz_parser_corpus_manifest_cases().filter(parser_case =>
+  let cases = @engine.tikz_parser_corpus_manifest_cases().filter(parser_case =>
     parser_case.engine_group == "valid"
   )
   assert_true(!cases.is_empty())
@@ -1316,7 +1316,7 @@ test "tikz-cd parser corpus imports supported snippets" {
 
 ///|
 test "tikz-cd parser corpus rejects unsupported and invalid snippets" {
-  let cases = tikz_parser_corpus_manifest_cases().filter(parser_case =>
+  let cases = @engine.tikz_parser_corpus_manifest_cases().filter(parser_case =>
     parser_case.engine_group is ("compat_fail_fast" | "invalid_fail_fast")
   )
   assert_true(!cases.is_empty())
@@ -1335,12 +1335,12 @@ test "tikz-cd import parser creates implicit vertices for coordinate arrows" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let mut empty_vertex_count = 0
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Vertex(vertex) =>
+      @engine.CellData::Vertex(vertex) =>
         if vertex.cell.label == "" {
           empty_vertex_count = empty_vertex_count + 1
         }
@@ -1365,7 +1365,7 @@ test "tikz-cd import parser skips implicit empty matrix cells" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1389,7 +1389,7 @@ test "tikz-cd import parser keeps explicit empty-label vertex cells" {
   let input = ["\\begin{tikzcd}\n", "A & {} & B\n", "\\end{tikzcd}"].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   match tikz_test_find_vertex_id_by_label(quiver, "") {
     Some(_) => inspect(true, content="true")
@@ -1405,10 +1405,10 @@ test "tikz-cd import prefers minimal parser for non-share comment headers" {
   ].join("")
 
   let imported = tikz_test_import_success(input)
-  inspect(imported.macro_url, content="None")
-  inspect(imported.renderer, content="None")
+  debug_inspect(imported.macro_url, content="None")
+  debug_inspect(imported.renderer, content="None")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match
     tikz_test_find_vertex_id_by_label(imported.quiver, "A") {
@@ -1437,10 +1437,10 @@ test "tikz-cd import falls back to minimal parser for malformed share comment" {
   ].join("")
 
   let imported = tikz_test_import_success(input)
-  inspect(imported.macro_url, content="None")
-  inspect(imported.renderer, content="None")
+  debug_inspect(imported.macro_url, content="None")
+  debug_inspect(imported.renderer, content="None")
   inspect(imported.embed, content="false")
-  inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(imported.quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match
     tikz_test_find_vertex_id_by_label(imported.quiver, "A") {
@@ -1468,7 +1468,7 @@ test "tikz-cd import minimal parser supports diagonal direction shorthand" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1494,7 +1494,7 @@ test "tikz-cd import parser supports ar alias, braced vertex labels, and bare ar
   )
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1521,7 +1521,7 @@ test "tikz-cd import parser supports from/to matrix references" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1547,7 +1547,7 @@ test "tikz-cd import parser supports braced from/to keys" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   match tikz_test_find_edge_by_label(quiver, "f") {
     Some(edge) => {
@@ -1566,7 +1566,7 @@ test "tikz-cd import parser supports named edge references in from/to" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1605,12 +1605,12 @@ test "tikz-cd import parser maps phantom named anchors to referenced edges" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
 
   let mut edge_count = 0
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Edge(_) => edge_count = edge_count + 1
+      @engine.CellData::Edge(_) => edge_count = edge_count + 1
       _ => ()
     }
   }
@@ -1641,7 +1641,7 @@ test "tikz-cd import parser resolves forward named edge references" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
 
   let target_id = match tikz_test_find_vertex_id_by_label(quiver, "B") {
     Some(value) => value
@@ -1669,12 +1669,12 @@ test "tikz-cd import parser resolves forward phantom named anchors" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4]")
 
   let mut edge_count = 0
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Edge(_) => edge_count = edge_count + 1
+      @engine.CellData::Edge(_) => edge_count = edge_count + 1
       _ => ()
     }
   }
@@ -1707,7 +1707,7 @@ test "tikz-cd import parser maps explicit start/end center anchors to edge align
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   match tikz_test_find_edge_by_label(quiver, "f") {
     Some(edge) => {
@@ -1726,12 +1726,12 @@ test "tikz-cd import parser ignores phantom helper arrows" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let mut edge_count = 0
   for cell in quiver.all_cells() {
     match cell {
-      CellData::Edge(_) => edge_count = edge_count + 1
+      @engine.CellData::Edge(_) => edge_count = edge_count + 1
       _ => ()
     }
   }
@@ -1767,7 +1767,7 @@ test "tikz-cd import parser keeps non-helper phantom arrows as edges" {
       inspect(edge.options.style.body.name, content="none")
       inspect(edge.options.style.head.name, content="none")
       inspect(
-        edge.options.label_alignment is LabelAlignment::Centre,
+        edge.options.label_alignment is @engine.LabelAlignment::Centre,
         content="true",
       )
     }
@@ -1783,7 +1783,7 @@ test "tikz-cd import parser supports ampersand replacement and brace arrow optio
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1810,7 +1810,7 @@ test "tikz-cd import parser supports custom ampersand replacement token" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1836,7 +1836,7 @@ test "tikz-cd import parser supports caret and underscore label suffix syntax" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5, 6]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5, 6]")
 
   let a_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -1860,7 +1860,7 @@ test "tikz-cd import parser supports caret and underscore label suffix syntax" {
       inspect(edge.source == a_id, content="true")
       inspect(edge.target == b_id, content="true")
       inspect(
-        edge.options.label_alignment is LabelAlignment::Left,
+        edge.options.label_alignment is @engine.LabelAlignment::Left,
         content="true",
       )
     }
@@ -1872,7 +1872,7 @@ test "tikz-cd import parser supports caret and underscore label suffix syntax" {
       inspect(edge.source == c_id, content="true")
       inspect(edge.target == d_id, content="true")
       inspect(
-        edge.options.label_alignment is LabelAlignment::Right,
+        edge.options.label_alignment is @engine.LabelAlignment::Right,
         content="true",
       )
     }
@@ -1887,12 +1887,12 @@ test "tikz-cd import parser supports vertical bar centred label suffix syntax" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5, 6]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5, 6]")
 
   match tikz_test_find_edge_by_label(quiver, "h") {
     Some(edge) =>
       inspect(
-        edge.options.label_alignment is LabelAlignment::Centre,
+        edge.options.label_alignment is @engine.LabelAlignment::Centre,
         content="true",
       )
     None => abort("expected edge h")
@@ -1901,7 +1901,7 @@ test "tikz-cd import parser supports vertical bar centred label suffix syntax" {
   match tikz_test_find_edge_by_label(quiver, "k") {
     Some(edge) =>
       inspect(
-        edge.options.label_alignment is LabelAlignment::Centre,
+        edge.options.label_alignment is @engine.LabelAlignment::Centre,
         content="true",
       )
     None => abort("expected edge k")
@@ -2354,7 +2354,7 @@ test "tikz-cd import parser maps label-local swap description marking and pos" {
   match tikz_test_find_edge_by_label(swap_quiver, "s") {
     Some(edge) => {
       inspect(
-        edge.options.label_alignment is LabelAlignment::Right,
+        edge.options.label_alignment is @engine.LabelAlignment::Right,
         content="true",
       )
       inspect(edge.options.label_position, content="50")
@@ -2366,7 +2366,7 @@ test "tikz-cd import parser maps label-local swap description marking and pos" {
   match tikz_test_find_edge_by_label(description_quiver, "d") {
     Some(edge) => {
       inspect(
-        edge.options.label_alignment is LabelAlignment::Centre,
+        edge.options.label_alignment is @engine.LabelAlignment::Centre,
         content="true",
       )
       inspect(edge.options.label_position, content="25")
@@ -2378,7 +2378,7 @@ test "tikz-cd import parser maps label-local swap description marking and pos" {
   match tikz_test_find_edge_by_label(over_quiver, "o") {
     Some(edge) => {
       inspect(
-        edge.options.label_alignment is LabelAlignment::Over,
+        edge.options.label_alignment is @engine.LabelAlignment::Over,
         content="true",
       )
       inspect(edge.options.label_position, content="75")
@@ -2400,7 +2400,7 @@ test "tikz-cd import parser supports unbraced quoted-label suffix options" {
   match tikz_test_find_edge_by_label(quiver, "d") {
     Some(edge) => {
       inspect(
-        edge.options.label_alignment is LabelAlignment::Centre,
+        edge.options.label_alignment is @engine.LabelAlignment::Centre,
         content="true",
       )
       inspect(edge.options.label_position, content="50")
@@ -2411,7 +2411,7 @@ test "tikz-cd import parser supports unbraced quoted-label suffix options" {
   match tikz_test_find_edge_by_label(quiver, "m") {
     Some(edge) => {
       inspect(
-        edge.options.label_alignment is LabelAlignment::Over,
+        edge.options.label_alignment is @engine.LabelAlignment::Over,
         content="true",
       )
       inspect(edge.options.label_position, content="50")
@@ -2422,7 +2422,7 @@ test "tikz-cd import parser supports unbraced quoted-label suffix options" {
   match tikz_test_find_edge_by_label(quiver, "n") {
     Some(edge) => {
       inspect(
-        edge.options.label_alignment is LabelAlignment::Left,
+        edge.options.label_alignment is @engine.LabelAlignment::Left,
         content="true",
       )
       inspect(edge.options.label_position, content="20")
@@ -2458,7 +2458,7 @@ test "tikz-cd import parser toggles swap for repeated suffix and option flags" {
   match tikz_test_find_edge_by_label(quiver, "a") {
     Some(edge) =>
       inspect(
-        edge.options.label_alignment is LabelAlignment::Left,
+        edge.options.label_alignment is @engine.LabelAlignment::Left,
         content="true",
       )
     None => abort("expected edge a")
@@ -2466,7 +2466,7 @@ test "tikz-cd import parser toggles swap for repeated suffix and option flags" {
   match tikz_test_find_edge_by_label(quiver, "b") {
     Some(edge) =>
       inspect(
-        edge.options.label_alignment is LabelAlignment::Left,
+        edge.options.label_alignment is @engine.LabelAlignment::Left,
         content="true",
       )
     None => abort("expected edge b")
@@ -2474,7 +2474,7 @@ test "tikz-cd import parser toggles swap for repeated suffix and option flags" {
   match tikz_test_find_edge_by_label(quiver, "c") {
     Some(edge) =>
       inspect(
-        edge.options.label_alignment is LabelAlignment::Left,
+        edge.options.label_alignment is @engine.LabelAlignment::Left,
         content="true",
       )
     None => abort("expected edge c")
@@ -2482,7 +2482,7 @@ test "tikz-cd import parser toggles swap for repeated suffix and option flags" {
   match tikz_test_find_edge_by_label(quiver, "d") {
     Some(edge) =>
       inspect(
-        edge.options.label_alignment is LabelAlignment::Right,
+        edge.options.label_alignment is @engine.LabelAlignment::Right,
         content="true",
       )
     None => abort("expected edge d")
@@ -3009,7 +3009,7 @@ test "tikz-cd import parser keeps commas inside quoted labels" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3035,7 +3035,7 @@ test "tikz-cd import parser keeps escaped quotes inside quoted labels" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3061,7 +3061,7 @@ test "tikz-cd import parser keeps closing bracket inside quoted labels" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3087,7 +3087,7 @@ test "tikz-cd import parser keeps closing brace inside brace-delimited quoted la
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3113,7 +3113,7 @@ test "tikz-cd import parser supports arrow spacing and row option separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3139,7 +3139,7 @@ test "tikz-cd import parser supports starred row separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3165,7 +3165,7 @@ test "tikz-cd import parser supports \\cr row separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3191,7 +3191,7 @@ test "tikz-cd import parser supports \\crcr row separators with spacing options"
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3217,7 +3217,7 @@ test "tikz-cd import parser supports starred \\cr row separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3243,7 +3243,7 @@ test "tikz-cd import parser supports starred \\crcr row separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3269,7 +3269,7 @@ test "tikz-cd import parser supports \\tabularnewline row separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3296,7 +3296,7 @@ test "tikz-cd import parser supports starred \\tabularnewline row separators" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3347,7 +3347,7 @@ test "tikz-cd import parser supports escaped closing bracket in ampersand replac
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2]")
   match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(_) => inspect(true, content="true")
     None => abort("expected vertex A")
@@ -3365,7 +3365,7 @@ test "tikz-cd import parser does not split rows inside braced labels" {
   )
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2]")
 
   match tikz_test_find_vertex_id_by_label(quiver, "A \\\\ B") {
     Some(_) => inspect(true, content="true")
@@ -3384,7 +3384,7 @@ test "tikz-cd import parser ignores arrow-like commands inside braced vertex lab
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2]")
   match tikz_test_find_edge_by_label(quiver, "fake") {
     Some(_) => abort("expected no parsed edge from braced label text")
     None => inspect(true, content="true")
@@ -3398,7 +3398,7 @@ test "tikz-cd import parser still parses top-level arrow after braced label text
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
   match tikz_test_find_edge_by_label(quiver, "f") {
     Some(edge) => {
       inspect(edge.source == 1, content="true")
@@ -3415,7 +3415,7 @@ test "tikz-cd import parser ignores arrow-like commands inside inline math label
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2]")
   match tikz_test_find_edge_by_label(quiver, "fake") {
     Some(_) => abort("expected no parsed edge from inline math label text")
     None => inspect(true, content="true")
@@ -3429,7 +3429,7 @@ test "tikz-cd import parser still parses top-level arrow after inline math label
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
   match tikz_test_find_edge_by_label(quiver, "f") {
     Some(edge) => {
       inspect(edge.source == 1, content="true")
@@ -3446,7 +3446,7 @@ test "tikz-cd import parser ignores commands with arrow-prefixed names" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
   match tikz_test_find_edge_by_label(quiver, "fake") {
     Some(_) => abort("expected no parsed edge from \\arrowtail command")
     None => inspect(true, content="true")
@@ -3487,7 +3487,7 @@ test "tikz-cd import parser ignores latex comments in body" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
 
   let source_id = match tikz_test_find_vertex_id_by_label(quiver, "A") {
     Some(value) => value
@@ -3514,7 +3514,7 @@ test "tikz-cd import parser ignores commented begin token before real environmen
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3]")
   match tikz_test_find_edge_by_label(quiver, "fake") {
     Some(_) => abort("expected no parsed edge from commented environment")
     None => inspect(true, content="true")
@@ -3536,7 +3536,7 @@ test "tikz-cd import parser ignores commented end token inside body" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2, 3, 4, 5]")
 
   match tikz_test_find_vertex_id_by_label(quiver, "C") {
     Some(_) => inspect(true, content="true")
@@ -3555,7 +3555,7 @@ test "tikz-cd import parser keeps escaped percent in cell labels" {
   ].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2]")
   match tikz_test_find_vertex_id_by_label(quiver, "A \\% B") {
     Some(_) => inspect(true, content="true")
     None => abort("expected escaped percent label")
@@ -3571,7 +3571,7 @@ test "tikz-cd import parser does not split escaped ampersands in cell text" {
   let input = ["\\begin{tikzcd}\n", "{A \\& B} & C\n", "\\end{tikzcd}"].join("")
 
   let quiver = tikz_test_import_quiver(input)
-  inspect(quiver.all_cell_ids(), content="[1, 2]")
+  debug_inspect(quiver.all_cell_ids(), content="[1, 2]")
 
   match tikz_test_find_vertex_id_by_label(quiver, "A \\& B") {
     Some(_) => inspect(true, content="true")
